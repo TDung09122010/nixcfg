@@ -6,6 +6,11 @@
     disko.url = "github:nix-community/disko";
     disko.inputs.nixpkgs.follows = "nixpkgs";
 
+    inir = {
+      url = "github:snowarch/inir";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     preservation.url = "github:nix-community/preservation";
 
     home-manager = {
@@ -13,26 +18,12 @@
       inputs.nixpkgs.follows = "nixpkgs"; # Giữ chung một phiên bản nixpkgs
     };
 
-    umbriel = {
-      type = "git";
-      url = "https://github.com/noctalia-dev/umbriel";
-      submodules = true;
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     custom-packages.url = "github:Rishabh5321/custom-packages-flake";
-    noctalia = {
-      url = "github:noctalia-dev/noctalia";
-      inputs.nixpkgs.follows = "nixpkgs"; # this line is optional, prevents downloading two versions of nixpkgs but disables cache
-    };
 
     nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
-    noctalia-greeter = {
-      url = "github:noctalia-dev/noctalia-greeter";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
-  outputs = { self, nixpkgs, disko, preservation, home-manager, noctalia, umbriel, custom-packages, nix-cachyos-kernel, noctalia-greeter, ... }@inputs: {
+  outputs = { self, nixpkgs, disko, preservation, home-manager, custom-packages, nix-cachyos-kernel, inir, ... }@inputs: {
     # Please replace my-nixos with your hostname
     nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
@@ -41,10 +32,9 @@
         # Import the previous configuration.nix we used,
         # so the old configuration file still takes effect
         disko.nixosModules.disko
-        noctalia-greeter.nixosModules.default
-        umbriel.nixosModules.default
         preservation.nixosModules.default
         home-manager.nixosModules.home-manager
+        inir.nixosModules.default
         ./configuration.nix
         ./preservation.nix
         ./disko.nix

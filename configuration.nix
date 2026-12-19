@@ -14,37 +14,21 @@
 
   nixpkgs.overlays = [
     inputs.nix-cachyos-kernel.overlays.pinned
-  ];
-
-  services.displayManager.noctalia-greeter = {
-    enable = true;
-    settings = {
-      cursor = {
-        theme = "Bibata-Modern-Ice";
-        size = 24;
-        path = "${pkgs.bibata-cursors}/share/icons";
-      };
-    };
-  };
-
-  programs.umbriel.enable = true;
-
-  services.dbus.enable = true;
-
-  fonts.packages = with pkgs; [
-  # Nhóm font lập trình phổ biến (Nerd Fonts bản mới)
-    nerd-fonts.jetbrains-mono
-    nerd-fonts.fira-code
-    nerd-fonts.meslo-lg
-  
-  # Font mặc định của Google (Hỗ trợ tiếng Việt rất tốt)
-    noto-fonts
-    noto-fonts-cjk-sans
-    noto-fonts-color-emoji
-  
-  # Các font mã nguồn mở quen thuộc khác
-    fira-code-symbols
-    mplus-outline-fonts.githubRelease
+    (final: prev:
+      let
+        nyxV3 = inputs.chaotic.legacyPackages.${prev.stdenv.hostPlatform.system}.pkgsx86_64_v3 or { };
+      in
+      lib.filterAttrs (n: _: nyxV3 ? ${n}) {
+        inherit (nyxV3)
+          mesa
+          ffmpeg
+          ffmpeg-headless
+          firefox
+          zstd
+          imagemagick
+          ;
+      }
+    )
   ];
 
   i18n.inputMethod = {
@@ -77,9 +61,13 @@
   services.power-profiles-daemon.enable = true;
   services.upower.enable = true;
 
-  hardware.graphics.enable = true;
-
-
+  programs.inir = {
+    enable = true;
+    # Niri, a login screen, PipeWire, NetworkManager and the rest of a desktop session.
+    desktop.enable = true;
+    # they join the groups the shell's tools need (backlight, input, monitors, typing)
+    users = [ "tdung0912" ];
+  };
 
   # Set your time zone.
   time.timeZone = "Asia/Ho_Chi_Minh";
@@ -103,6 +91,24 @@
     "nix-command"
     "flakes"
   ];
+
+  boot.kernel.sysctl = {
+    "vm.swappiness" = 150;                    # Tối ưu cho ZRAM
+    "vm.vfs_cache_pressure" = 50;             # Giữ dentry/inode lâu hơn trên RAM
+    "vm.dirty_bytes" = 268435456;             # 256MB
+    "vm.dirty_background_bytes" = 67108864;   # 64MB
+    "vm.dirty_writeback_centisecs" = 1500;
+    "vm.page-cluster" = 0;                    # Tối ưu đọc trang đơn trên ZRAM
+    "kernel.nmi_watchdog" = 0;                # Giảm đánh thức CPU, tiết kiệm pin i5-7200U
+    "kernel.sched_autogroup_enabled" = 1;
+    "net.core.netdev_max_backlog" = 4096;
+    "net.ipv4.tcp_fastopen" = 3;
+    "net.core.default_qdisc" = "cake";
+    "net.ipv4.tcp_congestion_control" = "bbr";
+  };
+
+  # 5. Thứ tự ưu tiên Binary Cache (tắt tự động chèn của module chaotic để kiểm soát priority)
+  chaotic.nyx.cache.enable = false;
 
   # Configure keymap in X11
   # services.xserver.xkb.layout = "us";
@@ -130,7 +136,7 @@
   users.users.tdung0912 = {
     initialPassword = "dung0912";
     isNormalUser = true;
-    extraGroups = [ "wheel" "networkmanager" "video" "input" ]; # Enable ‘sudo’ for the user.
+    extraGroups = [ "wheel" "networkmanager" ]; # Enable ‘sudo’ for the user.
     packages = with pkgs; [
       tree
     ];
@@ -143,52 +149,19 @@
     '';
   };
 
-  programs.firefox.enable = true;
-
-  programs.direnv.enable = true;
-
-  nix.settings = {
-    substituters = [
-      "https://cache.nixos.org"                        # Gương chính thức toàn cầu
-      "https://mirrors.ustc.edu.cn/nix-channels/store" # Gương USTC (Trung Quốc/châu Á)
-      "https://mirror.sjtu.edu.cn/nix-channels/store"  # Gương SJTU (Trung Quốc/châu Á)
-      "https://nix-community.cachix.org"               # Gương cộng đồng Nix Community
-      "https://attic.xuyh0120.win/lantian"
-    ];
-
-    trusted-public-keys = [
-      "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
-      "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=" # <- Thiếu khóa này
-      "lantian:EeAUQ+W+6r7EtwnmYjeVwx5kOGEBpjlBfPlzGlTNvHc="
-    ];
+  nixpkgs.hostPlatform = {
+    system = "x86_64-linux";
+    gcc.arch = "x86-64-v3";
+    gcc.tune = "x86-64-v3";
   };
+
+  programs.firefox.enable = true;
 
   # List packages installed in system profile.
   # You can use https://search.nixos.org/ to find more packages (and options).
   environment.systemPackages = with pkgs; [
     vim # Do not forget to add an editor to edit configuration.nix! The Nano editor is also installed by default.
     wget
-    xwayland-satellite
-    nixd # Hoặc nil (nixd hiện tại được cộng đồng NixOS ưa chuộng hơn vì đọc được file cấu hình hệ thống)
-
-    # 2. Formatter (Tự động căn lề, sửa dấu cách khi ấn Ctrl + S)
-    nixfmt-rfc-style # Trình định dạng chuẩn hóa mới nhất của NixOS
-    git
-    inputs.noctalia.packages.${pkgs.stdenv.hostPlatform.system}.default
-    inputs.umbriel.packages.${pkgs.stdenv.hostPlatform.system}.default
-    inputs.custom-packages.packages.${pkgs.stdenv.hostPlatform.system}.thorium-avx2
-    wl-clipboard
-    # Công cụ nén/giải nén hệ thống
-    lzip
-
-  # Python và các công cụ quản lý gói đi kèm
-    python3
-    python3Packages.pip
-    python3Packages.virtualenv # Rất cần thiết trên NixOS
-
-  # Các công cụ bổ trợ thường dùng cho wayland-script (nếu cần)
-    wtype
-    ydotool
   ];
 
   # Đảm bảo bật Wayland và cổng đồ họa cần thiết

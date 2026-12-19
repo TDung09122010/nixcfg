@@ -1,6 +1,6 @@
 {
-  filesystems."/nix".neededForBoot = true;
-  filesystems."/persistent".neededForBoot = true;
+  fileSystems."/nix".neededForBoot = true;
+  fileSystems."/persistent".neededForBoot = true;
 
   disko.devices.disk.main = {
     device = "/dev/sda";
@@ -12,7 +12,7 @@
     content.partitions = {
       esp = {
         name = "ESP";
-        size = "1G";
+        size = "4G";
         type = "EF00";
 
         content = {
