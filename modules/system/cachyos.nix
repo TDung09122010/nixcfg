@@ -8,9 +8,9 @@
     rulesProvider = pkgs.ananicy-rules-cachyos_git;
   };
 
-  services.scx = {
+  services.scx-loader = {
     enable = true;
-    scheduler = "scx_bpfland";
+    config.default_sched = "scx_bpfland";
   };
 
   zramSwap = {
