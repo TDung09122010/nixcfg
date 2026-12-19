@@ -1,0 +1,110 @@
+{
+  lib,
+  pkgs,
+  inputs,
+  ...
+}:
+{
+  imports = [
+    ./hardware-configuration.nix
+  ];
+
+  nixpkgs = {
+    config.allowUnfree = true;
+
+    hostPlatform = {
+      system = "x86_64-linux";
+      gcc.arch = "x86-64-v3";
+      gcc.tune = "x86-64-v3";
+    };
+
+    overlays = [
+      (final: prev:
+        let
+          nyxV3 = inputs.chaotic.legacyPackages.${prev.stdenv.hostPlatform.system}.pkgsx86_64_v3 or { };
+        in
+        lib.filterAttrs (n: _: nyxV3 ? ${n}) {
+          inherit (nyxV3)
+            mesa
+            ffmpeg
+            ffmpeg-headless
+            firefox
+            zstd
+            imagemagick
+            ;
+        }
+      )
+    ];
+  };
+
+  i18n.defaultLocale = "vi_VN";
+  time.timeZone = "Asia/Ho_Chi_Minh";
+
+  i18n.inputMethod = {
+    enable = true;
+    type = "fcitx5";
+    fcitx5.addons = [ pkgs.fcitx5-lotus ];
+  };
+
+  users.users.uinput_proxy = {
+    isSystemUser = true;
+    group = "uinput_proxy";
+  };
+  users.groups.uinput_proxy = { };
+
+  systemd.packages = [ pkgs.fcitx5-lotus ];
+  systemd.services."fcitx5-lotus-server@tdung0912" = {
+    wantedBy = [ "multi-user.target" ];
+    overrideStrategy = "asDropin";
+  };
+
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  networking.hostName = "nixos";
+  networking.networkmanager.enable = true;
+  hardware.bluetooth.enable = true;
+  services.upower.enable = true;
+
+  programs.inir = {
+    enable = true;
+    desktop.enable = true;
+    users = [ "tdung0912" ];
+  };
+
+  services.pipewire = {
+    enable = true;
+    pulse.enable = true;
+  };
+
+  security.polkit.enable = true;
+  services.libinput.enable = true;
+  services.xserver.enable = false;
+
+  users.mutableUsers = false;
+  users.users.tdung0912 = {
+    isNormalUser = true;
+    extraGroups = [ "wheel" "networkmanager" ];
+    packages = with pkgs; [ tree ];
+  };
+
+  security.sudo = {
+    enable = true;
+    extraConfig = ''
+      Defaults lecture = never
+    '';
+  };
+
+  programs.firefox.enable = true;
+
+  environment.systemPackages = with pkgs; [
+    vim
+    wget
+  ];
+
+  environment.sessionVariables = {
+    NIXOS_OZONE_WL = "1";
+  };
+
+  system.stateVersion = "26.05";
+}

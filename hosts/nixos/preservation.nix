@@ -5,18 +5,18 @@
     preserveAt."/persistent" = {
       directories = [
         "/etc/nixos"
+        "/etc/secureboot"
         "/etc/NetworkManager/system-connections"
         "/var/lib/bluetooth"
+        "/var/lib/fwupd"
         "/var/lib/power-profiles-daemon"
         "/var/lib/systemd/coredump"
         "/var/lib/systemd/rfkill"
         "/var/lib/systemd/timers"
-
         {
           directory = "/var/log";
           configureParent = true;
         }
-
         {
           directory = "/var/lib/nixos";
           inInitrd = true;
@@ -28,7 +28,18 @@
           file = "/etc/machine-id";
           inInitrd = true;
         }
-        { file = "/var/lib/systemd/random-seed"; how = "symlink"; inInitrd = true; configureParent = true; }
+        {
+          file = "/var/lib/systemd/random-seed";
+          how = "symlink";
+          inInitrd = true;
+          configureParent = true;
+        }
+        {
+          file = "/etc/age/keys.txt";
+          inInitrd = true;
+          configureParent = true;
+          mode = "0600";
+        }
       ];
 
       users.tdung0912 = {
@@ -36,7 +47,6 @@
           ".config/mozilla"
           ".config/thorium"
         ];
-
         files = [
           ".bash_history"
         ];

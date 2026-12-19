@@ -1,52 +1,95 @@
 {
-  description = "A simple NixOS flake";
+  description = "NixOS flake (i5-7200U / x86-64-v3 / CachyOS / Preservation)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    disko.url = "github:nix-community/disko";
-    disko.inputs.nixpkgs.follows = "nixpkgs";
+    chaotic.url = "github:chaotic-cx/nyx/nyxpkgs-unstable";
+
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    preservation.url = "github:nix-community/preservation";
+
+    agenix = {
+      url = "github:ryantm/agenix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
     inir = {
       url = "github:snowarch/inir";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    preservation.url = "github:nix-community/preservation";
+    lanzaboote = {
+      url = "github:nix-community/lanzaboote";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
-    home-manager = {
-      url = "github:nix-community/home-manager";
-      inputs.nixpkgs.follows = "nixpkgs"; # Giữ chung một phiên bản nixpkgs
+    nix-index-database = {
+      url = "github:nix-community/nix-index-database";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
 
     custom-packages.url = "github:Rishabh5321/custom-packages-flake";
-
-    nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
   };
 
-  outputs = { self, nixpkgs, disko, preservation, home-manager, custom-packages, nix-cachyos-kernel, inir, ... }@inputs: {
-    # Please replace my-nixos with your hostname
-    nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
+  outputs =
+    {
+      self,
+      nixpkgs,
+      chaotic,
+      disko,
+      preservation,
+      agenix,
+      home-manager,
+      inir,
+      ...
+    }@inputs:
+    let
       system = "x86_64-linux";
-      specialArgs = { inherit inputs; };
-      modules = [
-        # Import the previous configuration.nix we used,
-        # so the old configuration file still takes effect
-        disko.nixosModules.disko
-        preservation.nixosModules.default
-        home-manager.nixosModules.home-manager
-        inir.nixosModules.default
-        ./configuration.nix
-        ./preservation.nix
-        ./disko.nix
-        {
-          home-manager = {
-            useGlobalPkgs = true;
-            useUserPackages = true;
-            extraSpecialArgs = { inherit inputs; }; #If you want access to inputs in your home.nix
-            users.tdung0912 = ./home.nix; # replace <USERNAME> with your actual username
-          };
-        }
-      ];
+    in
+    {
+      # Gõ `nix fmt` để format toàn bộ file .nix
+      formatter.${system} = nixpkgs.legacyPackages.${system}.nixfmt-rfc-style;
+
+      nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
+        inherit system;
+        specialArgs = { inherit inputs; };
+        modules = [
+          chaotic.nixosModules.default
+          disko.nixosModules.disko
+          preservation.nixosModules.default
+          agenix.nixosModules.default
+          home-manager.nixosModules.home-manager
+          inir.nixosModules.default
+
+          ./hosts/nixos
+          ./hosts/nixos/disko.nix
+          ./hosts/nixos/preservation.nix
+          # ./hosts/nixos/preservation-rollback.nix # Bỏ comment nếu muốn rollback BTRFS mỗi lần boot
+          ./hosts/nixos/secrets.nix
+
+          ./modules/system/cachyos.nix
+          ./modules/system/nix.nix
+          ./modules/system/laptop.nix
+          # ./modules/system/secureboot.nix # Chỉ bật SAU KHI đã tạo khóa bằng `sudo sbctl create-keys`
+
+          {
+            home-manager = {
+              useGlobalPkgs = true;
+              useUserPackages = true;
+              extraSpecialArgs = { inherit inputs; };
+              users.tdung0912 = ./home;
+            };
+          }
+        ];
+      };
     };
-  };
 }
