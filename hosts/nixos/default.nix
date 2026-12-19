@@ -24,12 +24,27 @@
         in
         lib.filterAttrs (n: _: nyxV3 ? ${n}) {
           inherit (nyxV3)
+            # Đã có sẵn
             mesa
             ffmpeg
             ffmpeg-headless
             firefox
             zstd
             imagemagick
+            # Bổ sung tầng hệ thống (Intel HD 620 / Wayland / PipeWire / BTRFS)
+            pipewire
+            wireplumber
+            libdrm
+            vulkan-loader
+            wayland
+            intel-media-driver
+            btrfs-progs
+            nss
+            cairo
+            pango
+            glib
+            gtk3
+            gtk4
             ;
         }
       )
