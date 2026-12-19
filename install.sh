@@ -4,8 +4,8 @@ set -euo pipefail
 # === CẤU HÌNH ===
 FLAKE_HOST="nixos"
 DISK="/dev/sda"
-CACHIX_NAME=""
-CACHIX_KEY="<PUBLIC_KEY_CACHIX_CUA_BAN>"
+CACHIX_NAME="my-nixos-v3"
+CACHIX_KEY="N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc="
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # 1. Phải chạy bằng root trên NixOS Live ISO
