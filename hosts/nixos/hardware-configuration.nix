@@ -16,8 +16,6 @@
     "sd_mod"
     "sr_mod"
     "rtsx_usb_sdmmc"
-    "lz4"
-    "lz4_hc"
   ];
   boot.initrd.kernelModules = [ ];
   boot.kernelModules = [ "kvm-intel" ];
