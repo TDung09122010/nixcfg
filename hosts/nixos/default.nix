@@ -17,6 +17,7 @@
      #gcc.arch = "x86-64-v3";
     };
 
+    /*
     overlays = [
       (final: prev:
         let
@@ -50,6 +51,7 @@
       )
     ];
   };
+  */
 
   i18n.defaultLocale = "vi_VN";
   time.timeZone = "Asia/Ho_Chi_Minh";
