@@ -50,8 +50,8 @@
         }
       )
     ];
+    */
   };
-  */
 
   i18n.defaultLocale = "vi_VN";
   time.timeZone = "Asia/Ho_Chi_Minh";
