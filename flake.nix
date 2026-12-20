@@ -38,6 +38,11 @@
     };
 
     custom-packages.url = "github:Rishabh5321/custom-packages-flake";
+
+    zalo-for-linux = {
+      url = "github:VN-Linux-Family/zalo-for-linux";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -50,6 +55,7 @@
       agenix,
       home-manager,
       inir,
+      zalo-for-linux,
       ...
     }@inputs:
     let
@@ -69,6 +75,7 @@
           agenix.nixosModules.default
           home-manager.nixosModules.home-manager
           inir.nixosModules.default
+          zalo-for-linux.nixosModules.default
 
           ./hosts/nixos
           ./hosts/nixos/disko.nix

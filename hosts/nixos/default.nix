@@ -113,6 +113,11 @@
 
   programs.firefox.enable = true;
 
+  programs.zalo = {
+    enable = true;
+    # variant = "original"; # Bỏ comment nếu muốn bản gốc không kèm ZaDark
+  };
+
   environment.systemPackages = with pkgs; [
     vim
     wget
