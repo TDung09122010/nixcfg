@@ -15,22 +15,23 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo rm -rf /usr/local/share/boost
-          sudo docker image prune --all --force || true
-          df -h
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
 
       - name: Install Nix
         uses: cachix/install-nix-action@v31
         with:
           extra_nix_config: |
-            accept-flake-config = true
             sandbox-fallback = false
-            system-features = big-parallel gccarch-x86-64-v3
+            max-jobs = auto
+            cores = 0
             substituters = https://nyx-cache.chaotic.cx/ https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
 
@@ -41,4 +42,4 @@ jobs:
           authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
 
       - name: Build NixOS system toplevel
-        run: nix build .#nixosConfigurations.nixos.config.system.build.toplevel --print-build-logs --keep-going
+        run: nix build .#nixosConfigurations.nixos.config.system.build.toplevel --keep-going

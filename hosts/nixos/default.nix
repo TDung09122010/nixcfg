@@ -14,7 +14,7 @@
 
     hostPlatform = {
       system = "x86_64-linux";
-      gcc.arch = "x86-64-v3";
+     #gcc.arch = "x86-64-v3";
     };
 
     overlays = [
