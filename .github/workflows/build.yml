@@ -3,7 +3,10 @@ name: Build NixOS x86-64-v3
 on:
   push:
     branches: [main]
-  pull_request:
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "**.nix"
   workflow_dispatch: # Bật nút "Run workflow" chạy thủ công trên GitHub
 
 jobs:
