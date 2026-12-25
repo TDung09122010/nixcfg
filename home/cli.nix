@@ -23,7 +23,7 @@
     enable = true;
     enableFishIntegration = true;
   };
-  
+
   programs.nix-index-database.comma.enable = true;
 
   programs.direnv = {
@@ -40,7 +40,7 @@
   programs.zoxide = {
     enable = true;
     enableFishIntegration = true;
-  }
+  };
   programs.gh = {
     enable = true;
     gitCredentialHelper.enable = true;
