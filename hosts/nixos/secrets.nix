@@ -16,6 +16,16 @@
         file = ../../secrets/wifi-env.age;
         mode = "0400";
       };
+      gh-token = {
+        file = ../../secrets/gh-token.age;
+        owner = "tdung0912";
+        mode = "0400";
+      };
+      totp-google = {
+        file = ../../secrets/totp-google.age;
+        owner = "tdung0912";
+        mode = "0400";
+      };
     };
   };
 

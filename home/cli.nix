@@ -1,7 +1,7 @@
 { pkgs, inputs, ... }:
 {
   imports = [
-    inputs.nix-index-database.hmModules.nix-index
+    inputs.nix-index-database.homeModules.nix-index
   ];
 
   home.packages = with pkgs; [
@@ -10,24 +10,47 @@
     bottom
   ];
 
-  programs.nix-index.enable = true;
-  programs.nix-index-database.comma.enable = true;
+  programs.fish = {
+    enable = true;
+    shellInit = ''
+      if test -r /run/agenix/gh-token
+        set -gx GH_TOKEN (cat /run/agenix/gh-token)
+      end
+    '';
+  };
 
+  programs.nix-index = {
+    enable = true;
+    enableFishIntegration = true;
+  };
+  programs.nix-index-database.comma.enable = true;
+  }
   programs.direnv = {
     enable = true;
     nix-direnv.enable = true;
+    enableFishIntegration = true;
   };
 
   programs.bat.enable = true;
-  programs.fzf.enable = true;
-  programs.zoxide.enable = true;
+  programs.fzf = {
+    enable = true;
+    enableFishIntegration = true;
+  };
+  programs.zoxide = {
+    enable = true;
+    enableFishIntegration = true;
+  }
+  programs.gh = {
+    enable = true;
+    gitCredentialHelper.enable = true;
+  };
 
   programs.git = {
     enable = true;
     settings = {
       user = {
         name = "TDung09122010";
-        email = "tangthedung@outlook.com";
+        email = "94233824+TDung09122010@users.noreply.github.com";
       };
       init.defaultBranch = "main";
       pull.rebase = true;

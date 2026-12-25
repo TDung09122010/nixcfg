@@ -47,6 +47,7 @@
           ".config/mozilla"
           ".config/thorium"
           ".config/ZaloData"
+          ".config/gh"
         ];
         files = [
           ".bash_history"
