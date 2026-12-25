@@ -43,6 +43,8 @@
       url = "github:VN-Linux-Family/zalo-for-linux";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
   };
 
   outputs =
@@ -56,6 +58,7 @@
       home-manager,
       inir,
       zalo-for-linux,
+      nix-cachyos-kernel,
       ...
     }@inputs:
     let
@@ -76,6 +79,7 @@
           home-manager.nixosModules.home-manager
           inir.nixosModules.default
           zalo-for-linux.nixosModules.default
+          { nixpkgs.overlays = [ nix-cachyos-kernel.overlays.pinned ]; }
 
           ./hosts/nixos
           ./hosts/nixos/disko.nix

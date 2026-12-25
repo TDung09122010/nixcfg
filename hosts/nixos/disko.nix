@@ -8,7 +8,6 @@
 
     content.type = "gpt";
 
-
     content.partitions = {
       esp = {
         name = "ESP";
@@ -37,22 +36,48 @@
 
         content = {
           type = "btrfs";
-          extraArgs = [ "-f" "-L" "nixos" ];
+          extraArgs = [
+            "-f"
+            "-L"
+            "nixos"
+          ];
 
           subvolumes = {
             "/root" = {
-              mountOptions = [ "subvol=root" "noatime" "compress=zstd" "ssd" "discard" "space_cache=v2" ];
-               
+              mountOptions = [
+                "subvol=root"
+                "noatime"
+                "compress=zstd"
+                "ssd"
+                "discard"
+                "space_cache=v2"
+              ];
+
               mountpoint = "/";
             };
 
             "/nix" = {
-              mountOptions = [ "subvol=nix" "noatime" "compress=zstd" "ssd" "discard" "space_cache=v2" "nodatasum" ];
+              mountOptions = [
+                "subvol=nix"
+                "noatime"
+                "compress=zstd"
+                "ssd"
+                "discard"
+                "space_cache=v2"
+                "nodatasum"
+              ];
               mountpoint = "/nix";
             };
 
             "/persistent" = {
-              mountOptions = [ "subvol=persistent" "noatime" "compress=zstd" "ssd" "discard" "space_cache=v2" ];
+              mountOptions = [
+                "subvol=persistent"
+                "noatime"
+                "compress=zstd"
+                "ssd"
+                "discard"
+                "space_cache=v2"
+              ];
               mountpoint = "/persistent";
             };
           };

@@ -1,4 +1,4 @@
-name: Build NixOS x86-64-v3
+name: Build NixOS x86-64-vname: Build NixOS skylake
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
       - "flake.nix"
       - "flake.lock"
       - "**.nix"
-  workflow_dispatch: # Bật nút "Run workflow" chạy thủ công trên GitHub
+  workflow_dispatch:
 
 concurrency:
   group: build-${{ github.ref }}
@@ -16,7 +16,13 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 330 # Dừng chủ động ở 5h30 để Cachix kịp đẩy nốt gói đã build xong
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APP_KEY }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -39,14 +45,62 @@ jobs:
             sandbox-fallback = false
             max-jobs = auto
             cores = 0
-            substituters = https://nyx-cache.chaotic.cx/ https://cache.nixos.org/
-            trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
+            substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org s3://${{ secrets.B2_BUCKET }}?region=${{ secrets.B2_REGION }}&endpoint=${{ secrets.B2_ENDPOINT }} https://cache.nixos.org/
+            trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= ${{ secrets.B2_PUBLIC_KEY }} cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
 
-      - name: Configure Cachix
+      - name: Magic Nix Cache (CI intermediate cache)
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Configure Cachix (manual push only)
         uses: cachix/cachix-action@v17
         with:
           name: my-nixos-v3
           authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
+          skipPush: true
 
       - name: Build NixOS system toplevel
         run: nix build .#nixosConfigurations.nixos.config.system.build.toplevel --keep-going
+
+      - name: Split-push closure to Cachix (~4.5 GB) and Backblaze B2
+        if: always()
+        env:
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          B2_REGION: ${{ secrets.B2_REGION }}
+          B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+          B2_SIGNING_KEY: ${{ secrets.B2_SIGNING_KEY }}
+        run: |
+          if [ ! -e result ]; then
+            echo "Chưa có ./result (timeout/lỗi). Phần build dở đã được Magic Nix Cache lưu."
+            exit 0
+          fi
+
+          echo "$B2_SIGNING_KEY" > /tmp/b2-key.pem
+          chmod 600 /tmp/b2-key.pem
+          nix store sign --recursive --key-file /tmp/b2-key.pem ./result
+
+          CACHIX_BUDGET=$((12 * 1024 * 1024 * 1024))
+          USED=0
+          : > /tmp/push-cachix.txt
+          : > /tmp/push-b2.txt
+
+          nix path-info -r -s ./result | sort -k2 -nr | while read -r path size; do
+            if [ $((USED + size)) -le "$CACHIX_BUDGET" ]; then
+              echo "$path" >> /tmp/push-cachix.txt
+              USED=$((USED + size))
+            else
+              echo "$path" >> /tmp/push-b2.txt
+            fi
+          done
+
+          if [ -s /tmp/push-cachix.txt ]; then
+            echo "==> Đẩy $(wc -l < /tmp/push-cachix.txt) paths lên Cachix..."
+            cachix push my-nixos-v3 < /tmp/push-cachix.txt
+          fi
+
+          if [ -s /tmp/push-b2.txt ]; then
+            echo "==> Đẩy $(wc -l < /tmp/push-b2.txt) paths lên Backblaze B2..."
+            xargs -r nix copy --no-check-sigs --to "s3://${B2_BUCKET}?region=${B2_REGION}&endpoint=${B2_ENDPOINT}&compression=zstd" < /tmp/push-b2.txt
+          fi
+
+          rm -f /tmp/b2-key.pem /tmp/push-cachix.txt /tmp/push-b2.txt

@@ -58,9 +58,25 @@
 
   systemd.suppressedSystemUnits = [ "systemd-machine-id-commit.service" ];
   systemd.tmpfiles.settings.preservation = {
-    "/home/tdung0912/.config".d = { user = "tdung0912"; group = "users"; mode = "0755"; };
-    "/home/tdung0912/.local".d = { user = "tdung0912"; group = "users"; mode = "0755"; };
-    "/home/tdung0912/.local/share".d = { user = "tdung0912"; group = "users"; mode = "0755"; };
-    "/home/tdung0912/.local/state".d = { user = "tdung0912"; group = "users"; mode = "0755"; };
+    "/home/tdung0912/.config".d = {
+      user = "tdung0912";
+      group = "users";
+      mode = "0755";
+    };
+    "/home/tdung0912/.local".d = {
+      user = "tdung0912";
+      group = "users";
+      mode = "0755";
+    };
+    "/home/tdung0912/.local/share".d = {
+      user = "tdung0912";
+      group = "users";
+      mode = "0755";
+    };
+    "/home/tdung0912/.local/state".d = {
+      user = "tdung0912";
+      group = "users";
+      mode = "0755";
+    };
   };
 }
