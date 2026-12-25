@@ -14,42 +14,42 @@
 
     hostPlatform = {
       system = "x86_64-linux";
-     #gcc.arch = "x86-64-v3";
+      #gcc.arch = "x86-64-v3";
     };
 
     /*
-    overlays = [
-      (final: prev:
-        let
-          nyxV3 = inputs.chaotic.legacyPackages.${prev.stdenv.hostPlatform.system}.pkgsx86_64_v3 or { };
-        in
-        lib.filterAttrs (n: _: nyxV3 ? ${n}) {
-          inherit (nyxV3)
-            # Đã có sẵn
-            mesa
-            ffmpeg
-            ffmpeg-headless
-            firefox
-            zstd
-            imagemagick
-            # Bổ sung tầng hệ thống (Intel HD 620 / Wayland / PipeWire / BTRFS)
-            pipewire
-            wireplumber
-            libdrm
-            vulkan-loader
-            wayland
-            intel-media-driver
-            btrfs-progs
-            nss
-            cairo
-            pango
-            glib
-            gtk3
-            gtk4
-            ;
-        }
-      )
-    ];
+      overlays = [
+        (final: prev:
+          let
+            nyxV3 = inputs.chaotic.legacyPackages.${prev.stdenv.hostPlatform.system}.pkgsx86_64_v3 or { };
+          in
+          lib.filterAttrs (n: _: nyxV3 ? ${n}) {
+            inherit (nyxV3)
+              # Đã có sẵn
+              mesa
+              ffmpeg
+              ffmpeg-headless
+              firefox
+              zstd
+              imagemagick
+              # Bổ sung tầng hệ thống (Intel HD 620 / Wayland / PipeWire / BTRFS)
+              pipewire
+              wireplumber
+              libdrm
+              vulkan-loader
+              wayland
+              intel-media-driver
+              btrfs-progs
+              nss
+              cairo
+              pango
+              glib
+              gtk3
+              gtk4
+              ;
+          }
+        )
+      ];
     */
   };
 
@@ -62,11 +62,18 @@
     fcitx5.addons = [ pkgs.fcitx5-lotus ];
   };
 
+  hardware.uinput.enable = true;
+
+  users.groups.uinput_proxy = { };
+
   users.users.uinput_proxy = {
     isSystemUser = true;
     group = "uinput_proxy";
+    extraGroups = [
+      "uinput"
+      "input"
+    ];
   };
-  users.groups.uinput_proxy = { };
 
   systemd.packages = [ pkgs.fcitx5-lotus ];
   systemd.services."fcitx5-lotus-server@tdung0912" = {
@@ -100,7 +107,10 @@
   users.mutableUsers = false;
   users.users.tdung0912 = {
     isNormalUser = true;
-    extraGroups = [ "wheel" "networkmanager" ];
+    extraGroups = [
+      "wheel"
+      "networkmanager"
+    ];
     packages = with pkgs; [ tree ];
   };
 
