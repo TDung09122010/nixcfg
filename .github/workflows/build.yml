@@ -1,4 +1,4 @@
-name: Build NixOS x86-64-vname: Build NixOS skylake
+name: Build NixOS skylake
 
 on:
   push:
