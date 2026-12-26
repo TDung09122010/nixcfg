@@ -4,7 +4,12 @@
 
     preserveAt."/persistent" = {
       directories = [
-        "/etc/nixos"
+        {
+          directory = "/etc/nixos";
+          user = "tdung0912";
+          group = "users";
+          mode = "0755";
+        }
         "/etc/secureboot"
         "/etc/NetworkManager/system-connections"
         "/var/lib/bluetooth"
