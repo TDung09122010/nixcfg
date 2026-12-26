@@ -13,16 +13,25 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  B2_BUCKET: ${{ secrets.B2_BUCKET }}
+  B2_REGION: ${{ secrets.B2_REGION }}
+  B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+  B2_PUBLIC_KEY: ${{ secrets.B2_PUBLIC_KEY }}
+
 jobs:
-  build:
+  # STAGE 1: Build song song các gói nặng chặn cổ chai
+  heavy:
     runs-on: ubuntu-latest
     timeout-minutes: 330
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APP_KEY }}
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg:
+          - llvmPackages.llvm
+          - rustc
+          - mesa
+          - firefox
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -49,8 +58,111 @@ jobs:
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org s3://${{ secrets.B2_BUCKET }}?region=${{ secrets.B2_REGION }}&endpoint=${{ secrets.B2_ENDPOINT }} https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= ${{ secrets.B2_PUBLIC_KEY }} cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
 
-      - name: Magic Nix Cache (CI intermediate cache)
-        uses: DeterminateSystems/magic-nix-cache-action@main
+      - name: Configure Backblaze B2 credentials
+        env:
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+        run: |
+          mkdir -p "$HOME/.aws"
+          printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n' \
+            "$B2_KEY_ID" "$B2_APP_KEY" > "$HOME/.aws/credentials"
+          chmod 600 "$HOME/.aws/credentials"
+          echo "AWS_SHARED_CREDENTIALS_FILE=$HOME/.aws/credentials" >> "$GITHUB_ENV"
+
+          sudo mkdir -p /root/.aws
+          sudo cp "$HOME/.aws/credentials" /root/.aws/credentials
+          sudo chmod 600 /root/.aws/credentials
+          if systemctl list-unit-files | grep -q '^nix-daemon.service'; then
+            sudo mkdir -p /etc/systemd/system/nix-daemon.service.d
+            printf '[Service]\nEnvironment="AWS_SHARED_CREDENTIALS_FILE=/root/.aws/credentials"\n' \
+              | sudo tee /etc/systemd/system/nix-daemon.service.d/b2.conf >/dev/null
+            sudo systemctl daemon-reload
+            sudo systemctl restart nix-daemon || true
+          fi
+
+      - name: Restore and save Nix store (CI internal cache)
+        uses: nix-community/cache-nix-action@v6
+        with:
+          primary-key: nix-heavy-${{ matrix.pkg }}-${{ hashFiles('flake.lock') }}
+          restore-prefixes-first-match: nix-heavy-${{ matrix.pkg }}-
+          gc-max-store-size-linux: 8G
+
+      - name: Build ${{ matrix.pkg }} (skylake)
+        run: nix build ".#nixosConfigurations.nixos.pkgs.${{ matrix.pkg }}" --keep-going
+
+      - name: Sign and push ${{ matrix.pkg }} to Backblaze B2
+        if: success()
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APP_KEY }}
+          B2_SIGNING_KEY: ${{ secrets.B2_SIGNING_KEY }}
+        run: |
+          echo "$B2_SIGNING_KEY" > /tmp/b2-key.pem
+          chmod 600 /tmp/b2-key.pem
+          nix store sign --recursive --key-file /tmp/b2-key.pem ./result
+          nix copy --no-check-sigs --to "s3://${B2_BUCKET}?region=${B2_REGION}&endpoint=${B2_ENDPOINT}&compression=zstd" ./result
+          rm -f /tmp/b2-key.pem
+
+  # STAGE 2: Gom thành phẩm Stage 1 và build toàn hệ thống
+  toplevel:
+    needs: heavy
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          preinstalled-runtimes: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            sandbox-fallback = false
+            max-jobs = auto
+            cores = 0
+            system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
+            substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org s3://${{ secrets.B2_BUCKET }}?region=${{ secrets.B2_REGION }}&endpoint=${{ secrets.B2_ENDPOINT }} https://cache.nixos.org/
+            trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= ${{ secrets.B2_PUBLIC_KEY }} cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+
+      - name: Configure Backblaze B2 credentials
+        env:
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+        run: |
+          mkdir -p "$HOME/.aws"
+          printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n' \
+            "$B2_KEY_ID" "$B2_APP_KEY" > "$HOME/.aws/credentials"
+          chmod 600 "$HOME/.aws/credentials"
+          echo "AWS_SHARED_CREDENTIALS_FILE=$HOME/.aws/credentials" >> "$GITHUB_ENV"
+
+          sudo mkdir -p /root/.aws
+          sudo cp "$HOME/.aws/credentials" /root/.aws/credentials
+          sudo chmod 600 /root/.aws/credentials
+          if systemctl list-unit-files | grep -q '^nix-daemon.service'; then
+            sudo mkdir -p /etc/systemd/system/nix-daemon.service.d
+            printf '[Service]\nEnvironment="AWS_SHARED_CREDENTIALS_FILE=/root/.aws/credentials"\n' \
+              | sudo tee /etc/systemd/system/nix-daemon.service.d/b2.conf >/dev/null
+            sudo systemctl daemon-reload
+            sudo systemctl restart nix-daemon || true
+          fi
+
+      - name: Restore and save Nix store (CI internal cache)
+        uses: nix-community/cache-nix-action@v6
+        with:
+          primary-key: nix-toplevel-${{ hashFiles('flake.lock') }}
+          restore-prefixes-first-match: nix-toplevel-
+          gc-max-store-size-linux: 8G
 
       - name: Configure Cachix (manual push only)
         uses: cachix/cachix-action@v17
@@ -65,13 +177,12 @@ jobs:
       - name: Split-push closure to Cachix (~4.5 GB) and Backblaze B2
         if: always()
         env:
-          B2_BUCKET: ${{ secrets.B2_BUCKET }}
-          B2_REGION: ${{ secrets.B2_REGION }}
-          B2_ENDPOINT: ${{ secrets.B2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APP_KEY }}
           B2_SIGNING_KEY: ${{ secrets.B2_SIGNING_KEY }}
         run: |
           if [ ! -e result ]; then
-            echo "Chưa có ./result (timeout/lỗi). Phần build dở đã được Magic Nix Cache lưu."
+            echo "Chưa có ./result (timeout/lỗi). Phần build dở đã được cache-nix-action lưu."
             exit 0
           fi
 
@@ -104,3 +215,18 @@ jobs:
           fi
 
           rm -f /tmp/b2-key.pem /tmp/push-cachix.txt /tmp/push-b2.txt
+
+      - name: Trigger nixcache-oci sync to GHCR
+        if: success()
+        env:
+          NIXCACHE_TRIGGER_TOKEN: ${{ secrets.NIXCACHE_TRIGGER_TOKEN }}
+        run: |
+          if [ -z "$NIXCACHE_TRIGGER_TOKEN" ]; then
+            echo "Chưa đặt NIXCACHE_TRIGGER_TOKEN, bỏ qua."
+            exit 0
+          fi
+          curl -sf -X POST \
+            -H "Authorization: Bearer ${NIXCACHE_TRIGGER_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/TDung09122010/nixcache/actions/workflows/update-and-cache.yml/dispatches \
+            -d '{"ref":"main"}'

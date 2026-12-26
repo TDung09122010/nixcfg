@@ -283,6 +283,26 @@
         "type": "github"
       }
     },
+    "nixcache": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798197361,
+        "narHash": "sha256-rl5gRw1vnzr9GjCgzyFBPX8ij+62HU32/NBLuLDYh9U=",
+        "owner": "cmspam",
+        "repo": "nixcache-oci",
+        "rev": "17c93e31a8006622c38abe09056b061634e280d1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "cmspam",
+        "repo": "nixcache-oci",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1797460341,
@@ -407,6 +427,7 @@
         "lanzaboote": "lanzaboote",
         "nix-cachyos-kernel": "nix-cachyos-kernel",
         "nix-index-database": "nix-index-database",
+        "nixcache": "nixcache",
         "nixpkgs": "nixpkgs_4",
         "preservation": "preservation",
         "zalo-for-linux": "zalo-for-linux"

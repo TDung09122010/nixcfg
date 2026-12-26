@@ -45,6 +45,11 @@
     };
 
     nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
+
+    nixcache = {
+      url = "github:cmspam/nixcache-oci";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -59,6 +64,7 @@
       inir,
       zalo-for-linux,
       nix-cachyos-kernel,
+      nixcache,
       ...
     }@inputs:
     let
@@ -80,6 +86,7 @@
           inir.nixosModules.default
           zalo-for-linux.nixosModules.default
           { nixpkgs.overlays = [ nix-cachyos-kernel.overlays.pinned ]; }
+          nixcache.nixosModules.default
 
           ./hosts/nixos
           ./hosts/nixos/disko.nix
