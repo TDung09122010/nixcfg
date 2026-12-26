@@ -57,6 +57,9 @@ jobs:
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org s3://${{ secrets.B2_BUCKET }}?region=${{ secrets.B2_REGION }}&endpoint=${{ secrets.B2_ENDPOINT }} https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= ${{ secrets.B2_PUBLIC_KEY }} cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            http-connections = 2
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
 
       - name: Configure Backblaze B2 credentials
         env:
@@ -72,7 +75,7 @@ jobs:
           sudo mkdir -p /root/.aws
           sudo cp "$HOME/.aws/credentials" /root/.aws/credentials
           sudo chmod 600 /root/.aws/credentials
-          if systemctl list-unit-files | grep -q '^nix-daemon.service'; then
+          if systemctl list-unit-files --no-legend --no-pager nix-daemon.service | grep -q '^nix-daemon.service'; then
             sudo mkdir -p /etc/systemd/system/nix-daemon.service.d
             printf '[Service]\nEnvironment="AWS_SHARED_CREDENTIALS_FILE=/root/.aws/credentials"\n' \
               | sudo tee /etc/systemd/system/nix-daemon.service.d/b2.conf >/dev/null
@@ -134,6 +137,9 @@ jobs:
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org s3://${{ secrets.B2_BUCKET }}?region=${{ secrets.B2_REGION }}&endpoint=${{ secrets.B2_ENDPOINT }} https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= ${{ secrets.B2_PUBLIC_KEY }} cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            http-connections = 6
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
 
       - name: Configure Backblaze B2 credentials
         env:
