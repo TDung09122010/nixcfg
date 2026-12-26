@@ -20,8 +20,57 @@ env:
   B2_PUBLIC_KEY: ${{ secrets.B2_PUBLIC_KEY }}
 
 jobs:
+  bootstrap:
+    name: Stage 0 - Bootstrap stdenv
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            system-features = nixos-test benchmark big-parallel kvm gccarch-skylake
+            extra-substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian
+            extra-trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ=
+            http-connections = 2
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
+
+      - name: Restore Nix store cache
+        uses: nix-community/cache-nix-action@v6
+        with:
+          primary-key: nix-bootstrap-${{ hashFiles('flake.lock') }}
+          restore-prefixes-first-match: nix-bootstrap-
+          paths: |
+            /nix/store
+
+      - name: Setup Cachix
+        uses: cachix/cachix-action@v15
+        with:
+          name: my-nixos-v3
+          authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
+
+      - name: Build and push stdenv (skylake)
+        run: |
+          nix build --no-link --print-out-paths \
+            ".#nixosConfigurations.nixos.pkgs.stdenv" \
+            | cachix push my-nixos-v3
   # STAGE 1: Build song song các gói nặng chặn cổ chai
   heavy:
+    needs: bootstrap
     runs-on: ubuntu-latest
     timeout-minutes: 330
     strategy:

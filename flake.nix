@@ -47,7 +47,7 @@
     nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
 
     nixcache = {
-      url = "github:cmspam/nixcache-oci";
+      url = "github:TDung09122010/nixcache";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };

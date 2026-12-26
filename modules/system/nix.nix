@@ -60,10 +60,9 @@ in
 
   services.nixcache-proxy = {
     enable = true;
+    repo = "TDung09122010/nixcache";
     publicKey = "nixcache-skylake-1:xxsw+1UL/r0mrTHUrGIAzS0kbdm5pr1CEk2MecpqWLc=";
   };
-
-  systemd.services.nixcache-proxy.environment.NIXCACHE_REPO = "TDung09122010/nixcache";
 
   systemd.services.nix-daemon.environment.AWS_SHARED_CREDENTIALS_FILE =
     "/persistent/etc/aws/credentials";
