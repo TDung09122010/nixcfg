@@ -32,6 +32,9 @@ jobs:
           - rustc
           - mesa
           - firefox
+          - gtk4
+          - qt6.qtbase
+          - ffmpeg
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
