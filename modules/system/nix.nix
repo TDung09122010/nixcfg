@@ -58,9 +58,10 @@ in
     };
   };
 
-  services.nixcache-proxy = {
+  services.nixcache = {
     enable = true;
-    repo = "TDung09122010/nixcache";
+    repo = "TDung09122010/nixcfg";
+    priority = 25;
     publicKey = "nixcache-skylake-1:xxsw+1UL/r0mrTHUrGIAzS0kbdm5pr1CEk2MecpqWLc=";
   };
 

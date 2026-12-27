@@ -9,6 +9,10 @@ on:
       - "**.nix"
   workflow_dispatch:
 
+permissions:
+  contents: read
+  packages: write
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -45,6 +49,7 @@ jobs:
             system-features = nixos-test benchmark big-parallel kvm gccarch-skylake
             extra-substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian
             extra-trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ=
+
       - name: Restore Nix store cache
         uses: nix-community/cache-nix-action@v6
         with:
@@ -64,6 +69,7 @@ jobs:
           nix build --no-link --print-out-paths \
             ".#nixosConfigurations.nixos.pkgs.stdenv" \
             | cachix push my-nixos-v3
+
   # STAGE 1: Build song song các gói nặng chặn cổ chai
   heavy:
     needs: bootstrap
@@ -190,6 +196,14 @@ jobs:
             narinfo-cache-negative-ttl = 3600
             narinfo-cache-positive-ttl = 3600
 
+      - name: Start nixcache proxy (serve)
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: serve
+          repo: TDung09122010/nixcfg
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+
       - name: Configure Backblaze B2 credentials
         env:
           B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
@@ -227,7 +241,22 @@ jobs:
           skipPush: true
 
       - name: Build NixOS system toplevel
-        run: nix build .#nixosConfigurations.nixos.config.system.build.toplevel --keep-going
+        id: build
+        run: |
+          nix build .#nixosConfigurations.nixos.config.system.build.toplevel --keep-going
+          if [ -e result ]; then
+            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push unsigned paths to GHCR via nixcache
+        if: ${{ steps.build.outputs.result_path != '' }}
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: push
+          repo: TDung09122010/nixcfg
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+          paths: ${{ steps.build.outputs.result_path }}
 
       - name: Split-push closure to Cachix (~4.5 GB) and Backblaze B2
         if: always()
@@ -266,22 +295,7 @@ jobs:
 
           if [ -s /tmp/push-b2.txt ]; then
             echo "==> Đẩy $(wc -l < /tmp/push-b2.txt) paths lên Backblaze B2..."
-            xargs -r nix copy --no-check-sigs --to "s3://${B2_BUCKET}?region=${B2_REGION}&endpoint=${B2_ENDPOINT}&compression=zstd" < /tmp/push-b2.txt
+            xargs -r nix copy --no-check-sigs --to "s3://${B2_BUCKET}?region=${B2_REGION}&endpoint=${B2_ENDPOINT}&compression=zstd" < /tmp/push-b2.txt || echo "::warning::B2 cap exceeded, skipped"
           fi
 
           rm -f /tmp/b2-key.pem /tmp/push-cachix.txt /tmp/push-b2.txt
-
-      - name: Trigger nixcache-oci sync to GHCR
-        if: success()
-        env:
-          NIXCACHE_TRIGGER_TOKEN: ${{ secrets.NIXCACHE_TRIGGER_TOKEN }}
-        run: |
-          if [ -z "$NIXCACHE_TRIGGER_TOKEN" ]; then
-            echo "Chưa đặt NIXCACHE_TRIGGER_TOKEN, bỏ qua."
-            exit 0
-          fi
-          curl -sf -X POST \
-            -H "Authorization: Bearer ${NIXCACHE_TRIGGER_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/TDung09122010/nixcache/actions/workflows/update-and-cache.yml/dispatches \
-            -d '{"ref":"main"}'
