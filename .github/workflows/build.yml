@@ -18,6 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # STAGE 0: Bootstrap stdenv -> Cachix
   bootstrap:
     name: Stage 0 - Bootstrap stdenv
     runs-on: ubuntu-latest
@@ -44,14 +45,6 @@ jobs:
             extra-substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian
             extra-trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ=
 
-      - name: Restore Nix store cache
-        uses: nix-community/cache-nix-action@v6
-        with:
-          primary-key: nix-bootstrap-${{ hashFiles('flake.lock') }}
-          restore-prefixes-first-match: nix-bootstrap-
-          paths: |
-            /nix/store
-
       - name: Setup Cachix
         uses: cachix/cachix-action@v18
         with:
@@ -64,83 +57,13 @@ jobs:
             ".#nixosConfigurations.nixos.pkgs.stdenv" \
             | cachix push my-nixos-v3
 
-  # STAGE 1: Build song song các gói nặng, đẩy shard riêng lên GHCR (không race index)
-  heavy:
+  # STAGE 1a: Build riêng LLVM trước rồi merge vào cache-index để các job sau không compile lại LLVM
+  stage1a-llvm:
+    name: Stage 1a - llvmPackages.llvm
     needs: bootstrap
-    runs-on: ubuntu-latest
-    timeout-minutes: 330
-    strategy:
-      fail-fast: false
-      matrix:
-        pkg:
-          - llvmPackages.llvm
-          - rustc
-          - mesa
-          - firefox
-          - gtk4
-          - qt6.qtbase
-          - ffmpeg
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
-        with:
-          preinstalled-runtimes: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: false
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@v32
-        with:
-          extra_nix_config: |
-            sandbox-fallback = false
-            max-jobs = auto
-            cores = 0
-            system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
-            substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
-            trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
-            http-connections = 2
-            narinfo-cache-negative-ttl = 3600
-            narinfo-cache-positive-ttl = 3600
-
-      - name: Restore and save Nix store (CI internal cache)
-        uses: nix-community/cache-nix-action@v6
-        with:
-          primary-key: nix-heavy-${{ matrix.pkg }}-${{ hashFiles('flake.lock') }}
-          restore-prefixes-first-match: nix-heavy-${{ matrix.pkg }}-
-          gc-max-store-size-linux: 8G
-
-      - name: Build ${{ matrix.pkg }} (skylake)
-        id: build
-        run: |
-          nix build ".#nixosConfigurations.nixos.pkgs.${{ matrix.pkg }}" --keep-going
-          if [ -e result ]; then
-            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Push shard ${{ matrix.pkg }} to GHCR via nixcache
-        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
-        uses: TDung09122010/nixcache@main
-        with:
-          mode: push
-          repo: TDung09122010/nixcfg
-          tag: shard-${{ matrix.pkg }}
-          priority: "25"
-          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
-          paths: ${{ steps.build.outputs.result_path }}
-
-  # STAGE 2: Merge shard Stage 1 vào cache-index, refresh proxy, rồi build toàn hệ thống
-  toplevel:
-    needs: heavy
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 350
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -178,19 +101,257 @@ jobs:
           priority: "25"
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
 
-      - name: Merge Stage 1 shards into cache-index
+      - name: Fix /nix permissions for cache-nix-action
+        run: |
+          sudo mkdir -p /nix/var/log/nix/drvs /nix/var/nix/db
+          sudo chown -R "$USER:$(id -gn)" /nix/var/nix /nix/var/log/nix || true
+
+      - name: Restore existing LLVM cache (from old heavy key)
+        uses: nix-community/cache-nix-action@v6
+        with:
+          primary-key: nix-heavy-llvmPackages.llvm-${{ hashFiles('flake.lock') }}
+          restore-prefixes-first-match: nix-heavy-llvmPackages.llvm-
+          gc-max-store-size-linux: 4G
+
+      - name: Build llvmPackages.llvm (skylake)
+        id: build
+        run: |
+          nix build ".#nixosConfigurations.nixos.pkgs.llvmPackages.llvm" --keep-going
+          if [ -e result ]; then
+            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push LLVM shard to GHCR via nixcache
+        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: push
+          repo: TDung09122010/nixcfg
+          tag: shard-llvmPackages.llvm
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+          paths: ${{ steps.build.outputs.result_path }}
+
+      - name: Merge LLVM shard into cache-index for Stage 1b
+        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
         uses: TDung09122010/nixcache@main
         with:
           mode: merge
           repo: TDung09122010/nixcfg
-          shards: shard-llvmPackages.llvm shard-rustc shard-mesa shard-firefox shard-gtk4 shard-qt6.qtbase shard-ffmpeg
+          shards: shard-llvmPackages.llvm
 
-      - name: Restore and save Nix store (CI internal cache)
+  # STAGE 1b: Build song song các gói dùng LLVM (đều kéo sẵn LLVM từ nixcache)
+  stage1b-mid:
+    name: Stage 1b - ${{ matrix.pkg }}
+    needs: stage1a-llvm
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg:
+          - rustc
+          - mesa
+          - gtk4
+          - qt6.qtbase
+          - ffmpeg
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          preinstalled-runtimes: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            sandbox-fallback = false
+            max-jobs = auto
+            cores = 0
+            system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
+            substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
+            trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            http-connections = 6
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
+
+      - name: Start nixcache proxy (serve)
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: serve
+          repo: TDung09122010/nixcfg
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+
+      - name: Build ${{ matrix.pkg }} (skylake)
+        id: build
+        run: |
+          nix build ".#nixosConfigurations.nixos.pkgs.${{ matrix.pkg }}" --keep-going
+          if [ -e result ]; then
+            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push shard ${{ matrix.pkg }} to GHCR via nixcache
+        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: push
+          repo: TDung09122010/nixcfg
+          tag: shard-${{ matrix.pkg }}
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+          paths: ${{ steps.build.outputs.result_path }}
+
+  # STAGE 1c: Merge Stage 1b rồi build Firefox (kéo sẵn LLVM, rustc, gtk4, mesa, ffmpeg từ nixcache)
+  stage1c-firefox:
+    name: Stage 1c - firefox
+    needs: stage1b-mid
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          preinstalled-runtimes: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            sandbox-fallback = false
+            max-jobs = auto
+            cores = 0
+            system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
+            substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
+            trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            http-connections = 6
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
+
+      - name: Start nixcache proxy (serve)
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: serve
+          repo: TDung09122010/nixcfg
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+
+      - name: Merge Stage 1b shards into cache-index
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: merge
+          repo: TDung09122010/nixcfg
+          shards: shard-llvmPackages.llvm shard-rustc shard-mesa shard-gtk4 shard-qt6.qtbase shard-ffmpeg
+
+      - name: Fix /nix permissions for cache-nix-action
+        run: |
+          sudo mkdir -p /nix/var/log/nix/drvs /nix/var/nix/db
+          sudo chown -R "$USER:$(id -gn)" /nix/var/nix /nix/var/log/nix || true
+
+      - name: Restore and save Nix store (Firefox only)
         uses: nix-community/cache-nix-action@v6
         with:
-          primary-key: nix-toplevel-${{ hashFiles('flake.lock') }}
-          restore-prefixes-first-match: nix-toplevel-
-          gc-max-store-size-linux: 8G
+          primary-key: nix-stage1c-firefox-${{ hashFiles('flake.lock') }}
+          restore-prefixes-first-match: nix-stage1c-firefox-
+          gc-max-store-size-linux: 4G
+
+      - name: Build firefox (skylake)
+        id: build
+        run: |
+          nix build ".#nixosConfigurations.nixos.pkgs.firefox" --keep-going
+          if [ -e result ]; then
+            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push firefox shard and merge into cache-index
+        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: push
+          repo: TDung09122010/nixcfg
+          tag: shard-firefox
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+          paths: ${{ steps.build.outputs.result_path }}
+
+      - name: Merge firefox shard into cache-index
+        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: merge
+          repo: TDung09122010/nixcfg
+          shards: shard-firefox
+
+  # STAGE 2: Gom thành phẩm và build toàn hệ thống
+  toplevel:
+    name: Stage 2 - NixOS toplevel
+    needs: stage1c-firefox
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          preinstalled-runtimes: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            sandbox-fallback = false
+            max-jobs = auto
+            cores = 0
+            system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
+            substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
+            trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            http-connections = 6
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
+
+      - name: Start nixcache proxy (serve)
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: serve
+          repo: TDung09122010/nixcfg
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+
+      - name: Merge all Stage 1 shards into cache-index
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: merge
+          repo: TDung09122010/nixcfg
+          shards: shard-llvmPackages.llvm shard-rustc shard-mesa shard-gtk4 shard-qt6.qtbase shard-ffmpeg shard-firefox
 
       - name: Configure Cachix (manual push only)
         uses: cachix/cachix-action@v18
@@ -221,7 +382,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           if [ ! -e result ]; then
-            echo "Chưa có ./result (timeout/lỗi). Phần build dở đã được cache-nix-action lưu."
+            echo "Chưa có ./result (timeout/lỗi)."
             exit 0
           fi
 
