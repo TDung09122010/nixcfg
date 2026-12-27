@@ -104,6 +104,7 @@ jobs:
       - name: Fix /nix permissions for cache-nix-action
         run: |
           sudo mkdir -p /nix/var/log/nix/drvs /nix/var/nix/db
+          sudo chown "$USER:$(id -gn)" /nix/store || true
           sudo chown -R "$USER:$(id -gn)" /nix/var/nix /nix/var/log/nix || true
 
       - name: Restore existing LLVM cache (from old heavy key)
@@ -115,6 +116,7 @@ jobs:
 
       - name: Repair Nix store DB after restore
         run: |
+          sudo chown root:nixbld /nix/store || true
           sudo nix-store --verify --repair || true
           sudo systemctl restart nix-daemon || true
 
@@ -271,6 +273,7 @@ jobs:
       - name: Fix /nix permissions for cache-nix-action
         run: |
           sudo mkdir -p /nix/var/log/nix/drvs /nix/var/nix/db
+          sudo chown "$USER:$(id -gn)" /nix/store || true
           sudo chown -R "$USER:$(id -gn)" /nix/var/nix /nix/var/log/nix || true
 
       - name: Restore and save Nix store (Firefox only)
@@ -282,6 +285,7 @@ jobs:
 
       - name: Repair Nix store DB after restore
         run: |
+          sudo chown root:nixbld /nix/store || true
           sudo nix-store --verify --repair || true
           sudo systemctl restart nix-daemon || true
 
