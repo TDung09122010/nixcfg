@@ -113,6 +113,11 @@ jobs:
           restore-prefixes-first-match: nix-heavy-llvmPackages.llvm-
           gc-max-store-size-linux: 4G
 
+      - name: Repair Nix store DB after restore
+        run: |
+          sudo nix-store --verify --repair || true
+          sudo systemctl restart nix-daemon || true
+
       - name: Build llvmPackages.llvm (skylake)
         id: build
         run: |
@@ -274,6 +279,11 @@ jobs:
           primary-key: nix-stage1c-firefox-${{ hashFiles('flake.lock') }}
           restore-prefixes-first-match: nix-stage1c-firefox-
           gc-max-store-size-linux: 4G
+
+      - name: Repair Nix store DB after restore
+        run: |
+          sudo nix-store --verify --repair || true
+          sudo systemctl restart nix-daemon || true
 
       - name: Build firefox (skylake)
         id: build
