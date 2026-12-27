@@ -53,6 +53,7 @@ jobs:
             stalled-download-timeout = 60
             narinfo-cache-negative-ttl = 3600
             narinfo-cache-positive-ttl = 3600
+            fsync-metadata = false
 
       - name: Setup Cachix
         uses: cachix/cachix-action@v18
@@ -93,8 +94,8 @@ jobs:
         with:
           extra_nix_config: |
             sandbox-fallback = false
-            max-jobs = auto
-            cores = 0
+            max-jobs = 4
+            cores = 2
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
@@ -107,6 +108,7 @@ jobs:
             stalled-download-timeout = 60
             narinfo-cache-negative-ttl = 3600
             narinfo-cache-positive-ttl = 3600
+            fsync-metadata = false
 
       - name: Enable unprivileged user namespaces for Nix sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -219,15 +221,26 @@ jobs:
           haskell: true
           large-packages: true
           docker-images: true
-          swap-storage: false
+          swap-storage: true
+
+      - name: Ensure extra swap for heavy LTO builds
+        run: |
+          CUR_SWAP_MB=$(free -m | awk '/^Swap:/ {print $2}')
+          if [ "${CUR_SWAP_MB:-0}" -lt 12288 ]; then
+            sudo fallocate -l 12G /mnt/ci-swap 2>/dev/null || sudo dd if=/dev/zero of=/mnt/ci-swap bs=1M count=12288 status=none
+            sudo chmod 600 /mnt/ci-swap
+            sudo mkswap /mnt/ci-swap >/dev/null
+            sudo swapon /mnt/ci-swap || true
+          fi
+          free -h
 
       - name: Install Nix
         uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |
             sandbox-fallback = false
-            max-jobs = auto
-            cores = 0
+            max-jobs = 2
+            cores = 4
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
@@ -240,6 +253,7 @@ jobs:
             stalled-download-timeout = 60
             narinfo-cache-negative-ttl = 3600
             narinfo-cache-positive-ttl = 3600
+            fsync-metadata = false
 
       - name: Enable unprivileged user namespaces for Nix sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -357,15 +371,26 @@ jobs:
           haskell: true
           large-packages: true
           docker-images: true
-          swap-storage: false
+          swap-storage: true
+
+      - name: Ensure extra swap for heavy LTO builds
+        run: |
+          CUR_SWAP_MB=$(free -m | awk '/^Swap:/ {print $2}')
+          if [ "${CUR_SWAP_MB:-0}" -lt 12288 ]; then
+            sudo fallocate -l 12G /mnt/ci-swap 2>/dev/null || sudo dd if=/dev/zero of=/mnt/ci-swap bs=1M count=12288 status=none
+            sudo chmod 600 /mnt/ci-swap
+            sudo mkswap /mnt/ci-swap >/dev/null
+            sudo swapon /mnt/ci-swap || true
+          fi
+          free -h
 
       - name: Install Nix
         uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |
             sandbox-fallback = false
-            max-jobs = auto
-            cores = 0
+            max-jobs = 2
+            cores = 4
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
@@ -378,6 +403,7 @@ jobs:
             stalled-download-timeout = 60
             narinfo-cache-negative-ttl = 3600
             narinfo-cache-positive-ttl = 3600
+            fsync-metadata = false
 
       - name: Enable unprivileged user namespaces for Nix sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -459,6 +485,7 @@ jobs:
             download-buffer-size = 536870912
             connect-timeout = 15
             stalled-download-timeout = 60
+            fsync-metadata = false
 
       - name: Enable unprivileged user namespaces for Nix sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -490,15 +517,26 @@ jobs:
           haskell: true
           large-packages: true
           docker-images: true
-          swap-storage: false
+          swap-storage: true
+
+      - name: Ensure extra swap for heavy LTO builds
+        run: |
+          CUR_SWAP_MB=$(free -m | awk '/^Swap:/ {print $2}')
+          if [ "${CUR_SWAP_MB:-0}" -lt 12288 ]; then
+            sudo fallocate -l 12G /mnt/ci-swap 2>/dev/null || sudo dd if=/dev/zero of=/mnt/ci-swap bs=1M count=12288 status=none
+            sudo chmod 600 /mnt/ci-swap
+            sudo mkswap /mnt/ci-swap >/dev/null
+            sudo swapon /mnt/ci-swap || true
+          fi
+          free -h
 
       - name: Install Nix
         uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |
             sandbox-fallback = false
-            max-jobs = auto
-            cores = 0
+            max-jobs = 2
+            cores = 4
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
@@ -511,6 +549,7 @@ jobs:
             stalled-download-timeout = 60
             narinfo-cache-negative-ttl = 3600
             narinfo-cache-positive-ttl = 3600
+            fsync-metadata = false
 
       - name: Enable unprivileged user namespaces for Nix sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -615,15 +654,26 @@ jobs:
           haskell: true
           large-packages: true
           docker-images: true
-          swap-storage: false
+          swap-storage: true
+
+      - name: Ensure extra swap for heavy LTO builds
+        run: |
+          CUR_SWAP_MB=$(free -m | awk '/^Swap:/ {print $2}')
+          if [ "${CUR_SWAP_MB:-0}" -lt 12288 ]; then
+            sudo fallocate -l 12G /mnt/ci-swap 2>/dev/null || sudo dd if=/dev/zero of=/mnt/ci-swap bs=1M count=12288 status=none
+            sudo chmod 600 /mnt/ci-swap
+            sudo mkswap /mnt/ci-swap >/dev/null
+            sudo swapon /mnt/ci-swap || true
+          fi
+          free -h
 
       - name: Install Nix
         uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |
             sandbox-fallback = false
-            max-jobs = auto
-            cores = 0
+            max-jobs = 2
+            cores = 4
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
@@ -636,6 +686,7 @@ jobs:
             stalled-download-timeout = 60
             narinfo-cache-negative-ttl = 3600
             narinfo-cache-positive-ttl = 3600
+            fsync-metadata = false
 
       - name: Enable unprivileged user namespaces for Nix sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -715,15 +766,26 @@ jobs:
           haskell: true
           large-packages: true
           docker-images: true
-          swap-storage: false
+          swap-storage: true
+
+      - name: Ensure extra swap for heavy LTO builds
+        run: |
+          CUR_SWAP_MB=$(free -m | awk '/^Swap:/ {print $2}')
+          if [ "${CUR_SWAP_MB:-0}" -lt 12288 ]; then
+            sudo fallocate -l 12G /mnt/ci-swap 2>/dev/null || sudo dd if=/dev/zero of=/mnt/ci-swap bs=1M count=12288 status=none
+            sudo chmod 600 /mnt/ci-swap
+            sudo mkswap /mnt/ci-swap >/dev/null
+            sudo swapon /mnt/ci-swap || true
+          fi
+          free -h
 
       - name: Install Nix
         uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |
             sandbox-fallback = false
-            max-jobs = auto
-            cores = 0
+            max-jobs = 4
+            cores = 2
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
@@ -736,6 +798,7 @@ jobs:
             stalled-download-timeout = 60
             narinfo-cache-negative-ttl = 3600
             narinfo-cache-positive-ttl = 3600
+            fsync-metadata = false
 
       - name: Enable unprivileged user namespaces for Nix sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
