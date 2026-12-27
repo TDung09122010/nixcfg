@@ -116,9 +116,7 @@ jobs:
 
       - name: Repair Nix store DB after restore
         run: |
-          sudo chown root:root /nix /nix/var /nix/var/log || true
-          sudo chown root:nixbld /nix/store || true
-          sudo nix-store --verify --repair || true
+          nix-store --verify --repair || true
           sudo systemctl restart nix-daemon || true
 
       - name: Build llvmPackages.llvm (skylake)
@@ -286,9 +284,7 @@ jobs:
 
       - name: Repair Nix store DB after restore
         run: |
-          sudo chown root:root /nix /nix/var /nix/var/log || true
-          sudo chown root:nixbld /nix/store || true
-          sudo nix-store --verify --repair || true
+          nix-store --verify --repair || true
           sudo systemctl restart nix-daemon || true
 
       - name: Build firefox (skylake)
