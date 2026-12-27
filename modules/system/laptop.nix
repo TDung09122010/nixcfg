@@ -8,7 +8,7 @@
   };
 
   services.tlp.enable = true;
-  services.power-profiles-daemon.enable = lib.mkAfter false;
+  services.power-profiles-daemon.enable = lib.mkForce false;
 
   services.fstrim.enable = true;
   services.fwupd.enable = true;

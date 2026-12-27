@@ -6,4 +6,5 @@ in
   "tdung0912-password.age".publicKeys = [ hostKey ];
   "wifi-env.age".publicKeys = [ hostKey ];
   "gh-token.age".publicKeys = [ hostKey ];
+  "totp-google.age".publicKeys = [ hostKey ];
 }

@@ -35,9 +35,7 @@
     nix-index-database = {
       url = "github:nix-community/nix-index-database";
       inputs.nixpkgs.follows = "nixpkgs";
-    };
-
-    custom-packages.url = "github:Rishabh5321/custom-packages-flake";
+    }; 
 
     zalo-for-linux = {
       url = "github:VN-Linux-Family/zalo-for-linux";
