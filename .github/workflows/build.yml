@@ -44,6 +44,15 @@ jobs:
             system-features = nixos-test benchmark big-parallel kvm gccarch-skylake
             extra-substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian
             extra-trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ=
+            http-connections = 0
+            max-substitution-jobs = 128
+            download-buffer-size = 536870912
+            nar-buffer-size = 67108864
+            http2 = true
+            connect-timeout = 15
+            stalled-download-timeout = 60
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
 
       - name: Setup Cachix
         uses: cachix/cachix-action@v18
@@ -57,10 +66,143 @@ jobs:
             ".#nixosConfigurations.nixos.pkgs.stdenv" \
             | cachix push my-nixos-v3
 
+  # STAGE 0b: Build sẵn các công cụ build dùng chung 1 lần duy nhất -> GHCR (nixcache)
+  stage0b-tools:
+    name: Stage 0b - Build tools
+    needs: bootstrap
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          preinstalled-runtimes: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            sandbox-fallback = false
+            max-jobs = auto
+            cores = 0
+            system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
+            substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
+            trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            http-connections = 0
+            max-substitution-jobs = 128
+            download-buffer-size = 536870912
+            nar-buffer-size = 67108864
+            http2 = true
+            connect-timeout = 15
+            stalled-download-timeout = 60
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
+
+      - name: Enable unprivileged user namespaces for Nix sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Start nixcache proxy (serve)
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: serve
+          repo: TDung09122010/nixcfg
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+
+      - name: Snapshot /nix/store before build
+        run: find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-before.txt
+
+      - name: Build shared build tools (skylake)
+        id: build
+        continue-on-error: true
+        timeout-minutes: 195
+        run: |
+          TOOLS=(
+            # Build systems & codegen (C/C++/GNOME/KDE/Wayland)
+            cmake ninja meson pkg-config
+            autoconf automake libtool m4 bison flex gperf texinfo nasm yasm swig
+            gobject-introspection itstool intltool
+            kdePackages.extra-cmake-modules
+            makeWrapper patchelf
+            # Scripting & CLI utils (inir, nixcfg, build scripts)
+            perl python3 gettext which jq git file rsync unzip ripgrep
+            # Core libraries reused almost everywhere
+            openssl curl sqlite zstd xz bzip2 zlib
+            libxml2 libxslt libarchive libedit libffi libuv
+            expat readline pcre2 rhash ncurses glib icu
+            # Wayland / input / shader stack (niri, inir/quickshell, kitty, mesa, gtk4, qt6, fcitx5)
+            wayland wayland-scanner wayland-protocols libxkbcommon
+            libdrm libinput glslang vulkan-headers vulkan-loader
+            # Core graphics / text / image libs (firefox, kitty, qt6, gtk4, mpv, ffmpeg, imagemagick)
+            freetype fontconfig harfbuzz cairo pango gdk-pixbuf
+            libpng libjpeg_turbo libtiff libwebp
+          )
+          ATTRS=()
+          for t in "${TOOLS[@]}"; do
+            ATTRS+=(".#nixosConfigurations.nixos.pkgs.${t}")
+          done
+          set +e
+          timeout --kill-after=60s 190m nix build --no-link --print-out-paths --keep-going "${ATTRS[@]}" > /tmp/build-out.txt
+          BUILD_RC=$?
+          set -e
+          echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
+          echo ">>> stage0b-tools finished with rc=${BUILD_RC}"
+
+      - name: Collect built tools or partial /nix/store paths
+        id: collect
+        if: ${{ !cancelled() }}
+        run: |
+          OUT="$(tr '\n' ' ' < /tmp/build-out.txt 2>/dev/null | xargs || true)"
+          if [ -n "$OUT" ]; then
+            echo "result_paths=${OUT}" >> "$GITHUB_OUTPUT"
+            echo ">>> Built tools count: $(echo "$OUT" | wc -w)"
+          else
+            echo "::warning::stage0b-tools incomplete or timed out; collecting newly built /nix/store paths to push."
+            find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-after.txt
+            NEW_PATHS="$(comm -13 /tmp/store-before.txt /tmp/store-after.txt \
+              | grep -vE '(\.drv$|\.lock$|\.check$|-source$|/nix-build-)' \
+              | while read -r p; do
+                  nix path-info "$p" >/dev/null 2>&1 && echo "$p"
+                done \
+              | head -n 400 \
+              | tr '\n' ' ' | xargs || true)"
+            echo "result_paths=${NEW_PATHS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Collected partial paths count: $(echo "$NEW_PATHS" | wc -w)"
+          fi
+
+      - name: Push build-tools shard to GHCR via nixcache
+        if: ${{ !cancelled() && steps.collect.outputs.result_paths != '' }}
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: push
+          repo: TDung09122010/nixcfg
+          tag: shard-buildtools
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+          paths: ${{ steps.collect.outputs.result_paths }}
+
+      - name: Merge build-tools shard into cache-index
+        if: ${{ !cancelled() && steps.collect.outputs.result_paths != '' }}
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: merge
+          repo: TDung09122010/nixcfg
+          shards: shard-buildtools
+
   # STAGE 1a: Build riêng LLVM trước rồi merge vào cache-index để các job sau không compile lại LLVM
   stage1a-llvm:
     name: Stage 1a - llvmPackages.llvm
-    needs: bootstrap
+    needs: stage0b-tools
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
@@ -89,6 +231,15 @@ jobs:
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            http-connections = 0
+            max-substitution-jobs = 128
+            download-buffer-size = 536870912
+            nar-buffer-size = 67108864
+            http2 = true
+            connect-timeout = 15
+            stalled-download-timeout = 60
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
 
       - name: Enable unprivileged user namespaces for Nix sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -119,16 +270,44 @@ jobs:
           nix-store --verify --repair || true
           sudo systemctl restart nix-daemon || true
 
+      - name: Snapshot /nix/store before build
+        run: find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-before.txt
+
       - name: Build llvmPackages.llvm (skylake)
         id: build
+        continue-on-error: true
+        timeout-minutes: 285
         run: |
-          nix build ".#nixosConfigurations.nixos.pkgs.llvmPackages.llvm" --keep-going
+          set +e
+          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.llvmPackages.llvm" --keep-going
+          BUILD_RC=$?
+          set -e
+          echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
+          echo ">>> nix build finished with rc=${BUILD_RC}"
+
+      - name: Collect result or partial /nix/store paths
+        id: collect
+        if: ${{ !cancelled() }}
+        run: |
           if [ -e result ]; then
             echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
+            echo ">>> Found ./result, will push full closure"
+          else
+            echo "::warning::Build incomplete or timed out; collecting newly built /nix/store paths to push."
+            find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-after.txt
+            NEW_PATHS="$(comm -13 /tmp/store-before.txt /tmp/store-after.txt \
+              | grep -vE '(\.drv$|\.lock$|\.check$|-source$|/nix-build-)' \
+              | while read -r p; do
+                  nix path-info "$p" >/dev/null 2>&1 && echo "$p"
+                done \
+              | head -n 400 \
+              | tr '\n' ' ' | xargs || true)"
+            echo "result_path=${NEW_PATHS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Collected partial paths count: $(echo "$NEW_PATHS" | wc -w)"
           fi
 
       - name: Push LLVM shard to GHCR via nixcache
-        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
+        if: ${{ !cancelled() && steps.collect.outputs.result_path != '' }}
         uses: TDung09122010/nixcache@main
         with:
           mode: push
@@ -136,10 +315,10 @@ jobs:
           tag: shard-llvmPackages.llvm
           priority: "25"
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
-          paths: ${{ steps.build.outputs.result_path }}
+          paths: ${{ steps.collect.outputs.result_path }}
 
       - name: Merge LLVM shard into cache-index for Stage 1b
-        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
+        if: ${{ !cancelled() && steps.collect.outputs.result_path != '' }}
         uses: TDung09122010/nixcache@main
         with:
           mode: merge
@@ -162,6 +341,9 @@ jobs:
           - gtk4
           - qt6.qtbase
           - ffmpeg
+          - imagemagick
+          - go
+          - deno
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -187,6 +369,15 @@ jobs:
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            http-connections = 0
+            max-substitution-jobs = 128
+            download-buffer-size = 536870912
+            nar-buffer-size = 67108864
+            http2 = true
+            connect-timeout = 15
+            stalled-download-timeout = 60
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
 
       - name: Enable unprivileged user namespaces for Nix sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -199,16 +390,44 @@ jobs:
           priority: "25"
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
 
+      - name: Snapshot /nix/store before build
+        run: find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-before.txt
+
       - name: Build ${{ matrix.pkg }} (skylake)
         id: build
+        continue-on-error: true
+        timeout-minutes: 285
         run: |
-          nix build ".#nixosConfigurations.nixos.pkgs.${{ matrix.pkg }}" --keep-going
+          set +e
+          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.${{ matrix.pkg }}" --keep-going
+          BUILD_RC=$?
+          set -e
+          echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
+          echo ">>> nix build finished with rc=${BUILD_RC}"
+
+      - name: Collect result or partial /nix/store paths
+        id: collect
+        if: ${{ !cancelled() }}
+        run: |
           if [ -e result ]; then
             echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
+            echo ">>> Found ./result, will push full closure"
+          else
+            echo "::warning::Build incomplete or timed out; collecting newly built /nix/store paths to push."
+            find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-after.txt
+            NEW_PATHS="$(comm -13 /tmp/store-before.txt /tmp/store-after.txt \
+              | grep -vE '(\.drv$|\.lock$|\.check$|-source$|/nix-build-)' \
+              | while read -r p; do
+                  nix path-info "$p" >/dev/null 2>&1 && echo "$p"
+                done \
+              | head -n 400 \
+              | tr '\n' ' ' | xargs || true)"
+            echo "result_path=${NEW_PATHS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Collected partial paths count: $(echo "$NEW_PATHS" | wc -w)"
           fi
 
       - name: Push shard ${{ matrix.pkg }} to GHCR via nixcache
-        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
+        if: ${{ !cancelled() && steps.collect.outputs.result_path != '' }}
         uses: TDung09122010/nixcache@main
         with:
           mode: push
@@ -216,12 +435,45 @@ jobs:
           tag: shard-${{ matrix.pkg }}
           priority: "25"
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
-          paths: ${{ steps.build.outputs.result_path }}
+          paths: ${{ steps.collect.outputs.result_path }}
 
-  # STAGE 1c: Merge Stage 1b rồi build Firefox (kéo sẵn LLVM, rustc, gtk4, mesa, ffmpeg từ nixcache)
+  # STAGE 1b-merge: Gom các shard Stage 1b 1 lần duy nhất (tránh race condition khi stage1c chạy song song)
+  stage1b-merge:
+    name: Stage 1b - Merge shards
+    needs: stage1b-mid
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            sandbox-fallback = false
+            experimental-features = nix-command flakes
+            http-connections = 0
+            max-substitution-jobs = 128
+            download-buffer-size = 536870912
+            connect-timeout = 15
+            stalled-download-timeout = 60
+
+      - name: Enable unprivileged user namespaces for Nix sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Merge Stage 1b shards into cache-index
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: merge
+          repo: TDung09122010/nixcfg
+          shards: shard-llvmPackages.llvm shard-rustc shard-mesa shard-gtk4 shard-qt6.qtbase shard-ffmpeg shard-imagemagick shard-go shard-deno
+
+  # STAGE 1c (nhánh 1): Build Firefox (kéo sẵn LLVM, rustc, gtk4, mesa, ffmpeg từ nixcache)
   stage1c-firefox:
     name: Stage 1c - firefox
-    needs: stage1b-mid
+    needs: stage1b-merge
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
@@ -250,6 +502,15 @@ jobs:
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            http-connections = 0
+            max-substitution-jobs = 128
+            download-buffer-size = 536870912
+            nar-buffer-size = 67108864
+            http2 = true
+            connect-timeout = 15
+            stalled-download-timeout = 60
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
 
       - name: Enable unprivileged user namespaces for Nix sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -261,13 +522,6 @@ jobs:
           repo: TDung09122010/nixcfg
           priority: "25"
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
-
-      - name: Merge Stage 1b shards into cache-index
-        uses: TDung09122010/nixcache@main
-        with:
-          mode: merge
-          repo: TDung09122010/nixcfg
-          shards: shard-llvmPackages.llvm shard-rustc shard-mesa shard-gtk4 shard-qt6.qtbase shard-ffmpeg
 
       - name: Fix /nix permissions for cache-nix-action
         run: |
@@ -287,16 +541,44 @@ jobs:
           nix-store --verify --repair || true
           sudo systemctl restart nix-daemon || true
 
+      - name: Snapshot /nix/store before build
+        run: find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-before.txt
+
       - name: Build firefox (skylake)
         id: build
+        continue-on-error: true
+        timeout-minutes: 285
         run: |
-          nix build ".#nixosConfigurations.nixos.pkgs.firefox" --keep-going
+          set +e
+          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.firefox" --keep-going
+          BUILD_RC=$?
+          set -e
+          echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
+          echo ">>> nix build finished with rc=${BUILD_RC}"
+
+      - name: Collect result or partial /nix/store paths
+        id: collect
+        if: ${{ !cancelled() }}
+        run: |
           if [ -e result ]; then
             echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
+            echo ">>> Found ./result, will push full closure"
+          else
+            echo "::warning::Build incomplete or timed out; collecting newly built /nix/store paths to push."
+            find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-after.txt
+            NEW_PATHS="$(comm -13 /tmp/store-before.txt /tmp/store-after.txt \
+              | grep -vE '(\.drv$|\.lock$|\.check$|-source$|/nix-build-)' \
+              | while read -r p; do
+                  nix path-info "$p" >/dev/null 2>&1 && echo "$p"
+                done \
+              | head -n 400 \
+              | tr '\n' ' ' | xargs || true)"
+            echo "result_path=${NEW_PATHS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Collected partial paths count: $(echo "$NEW_PATHS" | wc -w)"
           fi
 
-      - name: Push firefox shard and merge into cache-index
-        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
+      - name: Push firefox shard to GHCR via nixcache
+        if: ${{ !cancelled() && steps.collect.outputs.result_path != '' }}
         uses: TDung09122010/nixcache@main
         with:
           mode: push
@@ -304,20 +586,119 @@ jobs:
           tag: shard-firefox
           priority: "25"
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
-          paths: ${{ steps.build.outputs.result_path }}
+          paths: ${{ steps.collect.outputs.result_path }}
 
-      - name: Merge firefox shard into cache-index
-        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
+  # STAGE 1c (nhánh 2): Build song song các gói nặng phụ thuộc qt6.qtbase / mesa / ffmpeg
+  stage1c-desktop:
+    name: Stage 1c - ${{ matrix.pkg }}
+    needs: stage1b-merge
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg:
+          - qt6.qtdeclarative
+          - qt6.qtmultimedia
+          - mpv
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          preinstalled-runtimes: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            sandbox-fallback = false
+            max-jobs = auto
+            cores = 0
+            system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
+            substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
+            trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            http-connections = 0
+            max-substitution-jobs = 128
+            download-buffer-size = 536870912
+            nar-buffer-size = 67108864
+            http2 = true
+            connect-timeout = 15
+            stalled-download-timeout = 60
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
+
+      - name: Enable unprivileged user namespaces for Nix sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Start nixcache proxy (serve)
         uses: TDung09122010/nixcache@main
         with:
-          mode: merge
+          mode: serve
           repo: TDung09122010/nixcfg
-          shards: shard-firefox
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+
+      - name: Snapshot /nix/store before build
+        run: find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-before.txt
+
+      - name: Build ${{ matrix.pkg }} (skylake)
+        id: build
+        continue-on-error: true
+        timeout-minutes: 285
+        run: |
+          set +e
+          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.${{ matrix.pkg }}" --keep-going
+          BUILD_RC=$?
+          set -e
+          echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
+          echo ">>> nix build finished with rc=${BUILD_RC}"
+
+      - name: Collect result or partial /nix/store paths
+        id: collect
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -e result ]; then
+            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
+            echo ">>> Found ./result, will push full closure"
+          else
+            echo "::warning::Build incomplete or timed out; collecting newly built /nix/store paths to push."
+            find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-after.txt
+            NEW_PATHS="$(comm -13 /tmp/store-before.txt /tmp/store-after.txt \
+              | grep -vE '(\.drv$|\.lock$|\.check$|-source$|/nix-build-)' \
+              | while read -r p; do
+                  nix path-info "$p" >/dev/null 2>&1 && echo "$p"
+                done \
+              | head -n 400 \
+              | tr '\n' ' ' | xargs || true)"
+            echo "result_path=${NEW_PATHS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Collected partial paths count: $(echo "$NEW_PATHS" | wc -w)"
+          fi
+
+      - name: Push shard ${{ matrix.pkg }} to GHCR via nixcache
+        if: ${{ !cancelled() && steps.collect.outputs.result_path != '' }}
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: push
+          repo: TDung09122010/nixcfg
+          tag: shard-${{ matrix.pkg }}
+          priority: "25"
+          signing-key: ${{ secrets.NIX_SIGNING_KEY }}
+          paths: ${{ steps.collect.outputs.result_path }}
 
   # STAGE 2: Gom thành phẩm và build toàn hệ thống
   toplevel:
     name: Stage 2 - NixOS toplevel
-    needs: stage1c-firefox
+    needs: [stage1c-firefox, stage1c-desktop]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
@@ -346,6 +727,15 @@ jobs:
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
+            http-connections = 0
+            max-substitution-jobs = 128
+            download-buffer-size = 536870912
+            nar-buffer-size = 67108864
+            http2 = true
+            connect-timeout = 15
+            stalled-download-timeout = 60
+            narinfo-cache-negative-ttl = 3600
+            narinfo-cache-positive-ttl = 3600
 
       - name: Enable unprivileged user namespaces for Nix sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
@@ -363,7 +753,7 @@ jobs:
         with:
           mode: merge
           repo: TDung09122010/nixcfg
-          shards: shard-llvmPackages.llvm shard-rustc shard-mesa shard-gtk4 shard-qt6.qtbase shard-ffmpeg shard-firefox
+          shards: shard-llvmPackages.llvm shard-rustc shard-mesa shard-gtk4 shard-qt6.qtbase shard-ffmpeg shard-imagemagick shard-go shard-deno shard-qt6.qtdeclarative shard-qt6.qtmultimedia shard-mpv shard-firefox
 
       - name: Configure Cachix (manual push only)
         uses: cachix/cachix-action@v18
@@ -372,23 +762,51 @@ jobs:
           authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
           skipPush: true
 
+      - name: Snapshot /nix/store before build
+        run: find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-before.txt
+
       - name: Build NixOS system toplevel
         id: build
+        continue-on-error: true
+        timeout-minutes: 285
         run: |
-          nix build .#nixosConfigurations.nixos.config.system.build.toplevel --keep-going
+          set +e
+          timeout --kill-after=60s 280m nix build .#nixosConfigurations.nixos.config.system.build.toplevel --keep-going
+          BUILD_RC=$?
+          set -e
+          echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
+          echo ">>> nix build finished with rc=${BUILD_RC}"
+
+      - name: Collect result or partial /nix/store paths
+        id: collect
+        if: ${{ !cancelled() }}
+        run: |
           if [ -e result ]; then
             echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
+            echo ">>> Found ./result, will push full closure"
+          else
+            echo "::warning::Build incomplete or timed out; collecting newly built /nix/store paths to push."
+            find /nix/store -mindepth 1 -maxdepth 1 -not -name '*.drv' -not -name '*.lock' -not -name '*-source' | sort > /tmp/store-after.txt
+            NEW_PATHS="$(comm -13 /tmp/store-before.txt /tmp/store-after.txt \
+              | grep -vE '(\.drv$|\.lock$|\.check$|-source$|/nix-build-)' \
+              | while read -r p; do
+                  nix path-info "$p" >/dev/null 2>&1 && echo "$p"
+                done \
+              | head -n 400 \
+              | tr '\n' ' ' | xargs || true)"
+            echo "result_path=${NEW_PATHS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Collected partial paths count: $(echo "$NEW_PATHS" | wc -w)"
           fi
 
       - name: Push unsigned paths to GHCR via nixcache
-        if: ${{ !cancelled() && steps.build.outputs.result_path != '' }}
+        if: ${{ !cancelled() && steps.collect.outputs.result_path != '' }}
         uses: TDung09122010/nixcache@main
         with:
           mode: push
           repo: TDung09122010/nixcfg
           priority: "25"
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
-          paths: ${{ steps.build.outputs.result_path }}
+          paths: ${{ steps.collect.outputs.result_path }}
 
       - name: Push closure to Cachix (within budget)
         if: ${{ !cancelled() }}
