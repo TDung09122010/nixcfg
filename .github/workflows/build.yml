@@ -164,7 +164,7 @@ jobs:
   # STAGE 2: Gom thành phẩm Stage 1 và build toàn hệ thống
   toplevel:
     needs: heavy
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     steps:
