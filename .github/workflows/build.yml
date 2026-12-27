@@ -89,9 +89,9 @@ jobs:
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
-            http-connections = 6
-            narinfo-cache-negative-ttl = 3600
-            narinfo-cache-positive-ttl = 3600
+
+      - name: Enable unprivileged user namespaces for Nix sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Start nixcache proxy (serve)
         uses: TDung09122010/nixcache@main
@@ -187,9 +187,9 @@ jobs:
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
-            http-connections = 6
-            narinfo-cache-negative-ttl = 3600
-            narinfo-cache-positive-ttl = 3600
+
+      - name: Enable unprivileged user namespaces for Nix sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Start nixcache proxy (serve)
         uses: TDung09122010/nixcache@main
@@ -250,9 +250,9 @@ jobs:
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
-            http-connections = 6
-            narinfo-cache-negative-ttl = 3600
-            narinfo-cache-positive-ttl = 3600
+
+      - name: Enable unprivileged user namespaces for Nix sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Start nixcache proxy (serve)
         uses: TDung09122010/nixcache@main
@@ -346,9 +346,9 @@ jobs:
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
-            http-connections = 6
-            narinfo-cache-negative-ttl = 3600
-            narinfo-cache-positive-ttl = 3600
+
+      - name: Enable unprivileged user namespaces for Nix sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       - name: Start nixcache proxy (serve)
         uses: TDung09122010/nixcache@main
