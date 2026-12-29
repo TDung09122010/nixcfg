@@ -35,14 +35,12 @@ in
         "https://nyx-cache.chaotic.cx/?priority=10"
         "https://cache.lantian.pub/lantian?priority=15"
         "https://my-nixos-v3.cachix.org?priority=20"
-        "http://localhost:37515?priority=25"       
         "https://cache.nixos.org/?priority=40"
       ];
       trusted-public-keys = [
         "nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk="
         "lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ="
         "my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc="
-        "nixcache-skylake-1:xxsw+1UL/r0mrTHUrGIAzS0kbdm5pr1CEk2MecpqWLc="
         "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
       ];
     };

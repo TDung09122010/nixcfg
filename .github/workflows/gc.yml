@@ -1,0 +1,57 @@
+name: GC nixcache
+
+on:
+  schedule:
+    - cron: "0 4 * * 1" # 11:00 thứ Hai hằng tuần (giờ VN)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (chỉ báo cáo, không sửa cache-index)"
+        type: boolean
+        default: true
+      grace_period:
+        description: "Giữ lại mọi entry mới hơn ngưỡng này (vd: 24h, 72h)"
+        type: string
+        default: "24h"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: nixcache-gc
+  cancel-in-progress: false
+
+jobs:
+  gc:
+    name: Prune stale cache-index entries
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            http-connections = 0
+            max-substitution-jobs = 128
+            fsync-metadata = false
+
+      - name: Compute active closure store hashes
+        run: |
+          nix eval --raw .#nixosConfigurations.nixos.config.system.build.toplevel.drvPath >/dev/null
+          nix path-info -r .#nixosConfigurations.nixos.config.system.build.toplevel \
+            | sed 's|^/nix/store/||; s|-.*||' | sort -u > /tmp/keep-hashes.txt
+          echo "Keep hashes: $(wc -l < /tmp/keep-hashes.txt)"
+
+      - name: Run nixcache gc
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: gc
+          repo: TDung09122010/nixcfg
+          keep-file: /tmp/keep-hashes.txt
+          grace-period: ${{ inputs.grace_period || '24h' }}
+          dry-run: ${{ inputs.dry_run == false && 'false' || (github.event_name == 'schedule' && 'false' || 'true') }}

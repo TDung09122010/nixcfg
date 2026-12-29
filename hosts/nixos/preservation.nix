@@ -14,7 +14,8 @@
         "/etc/NetworkManager/system-connections"
         "/var/lib/bluetooth"
         "/var/lib/fwupd"
-        "/var/lib/power-profiles-daemon"
+        "/var/lib/tlp"
+        "/var/lib/upower"
         "/var/lib/systemd/coredump"
         "/var/lib/systemd/rfkill"
         "/var/lib/systemd/timers"
@@ -49,10 +50,30 @@
 
       users.tdung0912 = {
         directories = [
+          # Trình duyệt & ứng dụng sẵn có
           ".config/mozilla"
           ".config/thorium"
           ".config/ZaloData"
           ".config/gh"
+
+          # iNiR v3.3.3 (không persist .cache/inir hoặc .cache/quickshell)
+          ".config/quickshell/inir"
+          ".config/inir"
+          ".config/niri/config.d"
+          ".local/share/inir/plugins"
+          ".local/share/inir/runtime"
+          ".local/share/inir/accel"
+          ".local/share/inir/cli"
+          ".local/share/inir/yt-dlp"
+          ".local/state/quickshell"
+          ".local/state/inir"
+
+          # Shell, CLI & bộ gõ tiếng Việt
+          ".local/share/fish"
+          ".local/share/zoxide"
+          ".local/share/direnv"
+          ".local/share/fcitx5"
+          ".config/fcitx5"
         ];
         files = [
           ".bash_history"
@@ -78,7 +99,17 @@
       group = "users";
       mode = "0755";
     };
+    "/home/tdung0912/.local/share/inir".d = {
+      user = "tdung0912";
+      group = "users";
+      mode = "0755";
+    };
     "/home/tdung0912/.local/state".d = {
+      user = "tdung0912";
+      group = "users";
+      mode = "0755";
+    };
+    "/home/tdung0912/.local/state/inir".d = {
       user = "tdung0912";
       group = "users";
       mode = "0755";

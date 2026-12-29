@@ -35,7 +35,7 @@
     nix-index-database = {
       url = "github:nix-community/nix-index-database";
       inputs.nixpkgs.follows = "nixpkgs";
-    }; 
+    };
 
     zalo-for-linux = {
       url = "github:VN-Linux-Family/zalo-for-linux";
@@ -83,7 +83,12 @@
           home-manager.nixosModules.home-manager
           inir.nixosModules.default
           zalo-for-linux.nixosModules.default
-          { nixpkgs.overlays = [ nix-cachyos-kernel.overlays.pinned ]; }
+          {
+            nixpkgs.overlays = [
+              nix-cachyos-kernel.overlays.pinned
+              (import ./overlays/skylake-fixes.nix)
+            ];
+          }
           nixcache.nixosModules.default
 
           ./hosts/nixos
