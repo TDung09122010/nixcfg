@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # STAGE 0: Bootstrap stdenv -> Cachix (chỉ cần quyền đọc repo)
+  # STAGE 0: Bootstrap stdenv -> Cachix (job nhẹ, không cần dọn đĩa)
   bootstrap:
     name: Stage 0 - Bootstrap stdenv
     runs-on: ubuntu-latest
@@ -25,17 +25,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
-        with:
-          tool-cache: false
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: true
-
       - uses: actions/checkout@v7
 
       - uses: cachix/install-nix-action@v32
@@ -82,16 +71,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
-        with:
-          preinstalled-runtimes: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: false
+      - name: Fast free disk space
+        run: |
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - name: Install Nix
         uses: cachix/install-nix-action@v32
@@ -210,7 +199,13 @@ jobs:
           repo: TDung09122010/nixcfg
           shards: shard-buildtools
 
-  # STAGE 1a (1/2): Build riêng LLVM rồi merge vào cache-index (đã gỡ cache-nix-action)
+      - name: Stop nixcache proxy & remove temp key
+        if: always()
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: stop
+
+  # STAGE 1a (1/2): Build riêng LLVM rồi merge vào cache-index
   stage1a-llvm:
     name: Stage 1a - llvmPackages.llvm
     needs: stage0b-tools
@@ -224,16 +219,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
-        with:
-          preinstalled-runtimes: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: true
+      - name: Fast free disk space
+        run: |
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - name: Ensure extra swap for heavy LTO builds
         run: |
@@ -343,7 +338,13 @@ jobs:
           repo: TDung09122010/nixcfg
           shards: shard-llvmPackages.llvm
 
-  # STAGE 1a (2/2): Build riêng rustc/cargo trước khi fan-out Stage 1b (tránh trùng lặp 55%)
+      - name: Stop nixcache proxy & remove temp key
+        if: always()
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: stop
+
+  # STAGE 1a (2/2): Build riêng rustc/cargo trước khi fan-out Stage 1b
   stage1a-rustc:
     name: Stage 1a - rustc
     needs: stage1a-llvm
@@ -357,16 +358,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
-        with:
-          preinstalled-runtimes: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: true
+      - name: Fast free disk space
+        run: |
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - name: Ensure extra swap for heavy LTO builds
         run: |
@@ -476,7 +477,13 @@ jobs:
           repo: TDung09122010/nixcfg
           shards: shard-rustc
 
-  # STAGE 1b: Fan-out song song thực sự độc lập (đều kéo sẵn tools + LLVM + rustc từ cache-index)
+      - name: Stop nixcache proxy & remove temp key
+        if: always()
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: stop
+
+  # STAGE 1b: Fan-out song song thực sự độc lập (bỏ qua dọn đĩa cho go)
   stage1b-mid:
     name: Stage 1b - ${{ matrix.pkg }}
     needs: stage1a-rustc
@@ -501,18 +508,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
-        with:
-          preinstalled-runtimes: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: true
+      - name: Fast free disk space
+        if: ${{ matrix.pkg != 'go' }}
+        run: |
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - name: Ensure extra swap for heavy LTO builds
+        if: ${{ matrix.pkg != 'go' }}
         run: |
           CUR_SWAP_MB=$(free -m | awk '/^Swap:/ {print $2}')
           if [ "${CUR_SWAP_MB:-0}" -lt 12288 ]; then
@@ -612,7 +621,13 @@ jobs:
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
           paths: ${{ steps.collect.outputs.result_path }}
 
-  # STAGE 1b-merge: Gom các shard Stage 1b 1 lần duy nhất trước khi vào Stage 1c
+      - name: Stop nixcache proxy & remove temp key
+        if: always()
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: stop
+
+  # STAGE 1b-merge: Gom các shard Stage 1b 1 lần duy nhất (job nhẹ, không cần dọn đĩa)
   stage1b-merge:
     name: Stage 1b - Merge shards
     needs: stage1b-mid
@@ -649,7 +664,7 @@ jobs:
           repo: TDung09122010/nixcfg
           shards: shard-llvmPackages.llvm shard-rustc shard-mesa shard-gtk4 shard-qt6.qtbase shard-ffmpeg shard-imagemagick shard-go shard-deno
 
-  # STAGE 1c (nhánh 1): Build Firefox (đã gỡ cache-nix-action)
+  # STAGE 1c (nhánh 1): Build Firefox
   stage1c-firefox:
     name: Stage 1c - firefox
     needs: stage1b-merge
@@ -663,16 +678,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
-        with:
-          preinstalled-runtimes: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: true
+      - name: Fast free disk space
+        run: |
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - name: Ensure extra swap for heavy LTO builds
         run: |
@@ -774,6 +789,12 @@ jobs:
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
           paths: ${{ steps.collect.outputs.result_path }}
 
+      - name: Stop nixcache proxy & remove temp key
+        if: always()
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: stop
+
   # STAGE 1c (nhánh 2): Build song song các gói desktop nặng
   stage1c-desktop:
     name: Stage 1c - ${{ matrix.pkg }}
@@ -795,16 +816,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
-        with:
-          preinstalled-runtimes: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: true
+      - name: Fast free disk space
+        run: |
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - name: Ensure extra swap for heavy LTO builds
         run: |
@@ -906,6 +927,12 @@ jobs:
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
           paths: ${{ steps.collect.outputs.result_path }}
 
+      - name: Stop nixcache proxy & remove temp key
+        if: always()
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: stop
+
   # STAGE 2: Merge toàn bộ shard Stage 1 và build toplevel hệ thống
   toplevel:
     name: Stage 2 - NixOS toplevel
@@ -920,16 +947,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Free disk space
-        uses: jlumbroso/free-disk-space@main
-        with:
-          preinstalled-runtimes: true
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: true
-          docker-images: true
-          swap-storage: true
+      - name: Fast free disk space
+        run: |
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - name: Ensure extra swap for heavy LTO builds
         run: |
@@ -1069,3 +1096,9 @@ jobs:
           fi
 
           rm -f /tmp/push-cachix.txt
+
+      - name: Stop nixcache proxy & remove temp key
+        if: always()
+        uses: TDung09122010/nixcache@main
+        with:
+          mode: stopcachix.txt
