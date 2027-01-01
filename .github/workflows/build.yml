@@ -11,19 +11,18 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # STAGE 0: Bootstrap stdenv -> Cachix (job nhẹ, không cần dọn đĩa)
+  # STAGE 0: Bootstrap stdenv -> Cachix
   bootstrap:
     name: Stage 0 - Bootstrap stdenv
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v7
 
@@ -31,7 +30,7 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
-            system-features = nixos-test benchmark big-parallel kvm gccarch-x86-64-v3 gccarch-skylake
+            system-features = nixos-test benchmark big-parallel kvm gccarch-skylake
             extra-substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian
             extra-trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ=
             http-connections = 0
@@ -57,16 +56,13 @@ jobs:
             ".#nixosConfigurations.nixos.pkgs.stdenv" \
             | cachix push my-nixos-v3
 
-  # STAGE 0b: Build sẵn các công cụ & lib dùng chung 1 lần -> GHCR (nixcache)
+  # STAGE 0b: Build sẵn các công cụ build dùng chung 1 lần duy nhất -> GHCR (nixcache)
   stage0b-tools:
     name: Stage 0b - Build tools
     needs: bootstrap
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 240
-    permissions:
-      contents: read
-      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -123,17 +119,22 @@ jobs:
         timeout-minutes: 195
         run: |
           TOOLS=(
+            # Build systems & codegen (C/C++/GNOME/KDE/Wayland)
             cmake ninja meson pkg-config
             autoconf automake libtool m4 bison flex gperf texinfo nasm yasm swig
             gobject-introspection itstool intltool
             kdePackages.extra-cmake-modules
             makeWrapper patchelf
+            # Scripting & CLI utils (inir, nixcfg, build scripts)
             perl python3 gettext which jq git file rsync unzip ripgrep
+            # Core libraries reused almost everywhere
             openssl curl sqlite zstd xz bzip2 zlib
             libxml2 libxslt libarchive libedit libffi libuv
             expat readline pcre2 rhash ncurses glib icu
+            # Wayland / input / shader stack (niri, inir/quickshell, kitty, mesa, gtk4, qt6, fcitx5)
             wayland wayland-scanner wayland-protocols libxkbcommon
             libdrm libinput glslang vulkan-headers vulkan-loader
+            # Core graphics / text / image libs (firefox, kitty, qt6, gtk4, mpv, ffmpeg, imagemagick)
             freetype fontconfig harfbuzz cairo pango gdk-pixbuf
             libpng libjpeg_turbo libtiff libwebp
           )
@@ -200,21 +201,18 @@ jobs:
           shards: shard-buildtools
 
       - name: Stop nixcache proxy & remove temp key
-        if: always()
+        if: ${{ always() }}
         uses: TDung09122010/nixcache@main
         with:
           mode: stop
 
-  # STAGE 1a (1/2): Build riêng LLVM rồi merge vào cache-index
+  # STAGE 1a: Build riêng LLVM và rustc trước rồi merge vào cache-index
   stage1a-llvm:
     name: Stage 1a - llvmPackages.llvm
     needs: stage0b-tools
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    permissions:
-      contents: read
-      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -292,9 +290,10 @@ jobs:
         id: collect
         if: ${{ !cancelled() }}
         run: |
-          if [ -e result ]; then
-            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
-            echo ">>> Found ./result, will push full closure"
+          RESULTS="$(find . -maxdepth 1 -type l \( -name 'result' -o -name 'result-*' \) -exec readlink -f {} + | tr '\n' ' ' | xargs || true)"
+          if [ -n "$RESULTS" ]; then
+            echo "result_path=${RESULTS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Found result link(s), will push full closure"
           else
             echo "::warning::Build incomplete or timed out; collecting heaviest newly built paths."
             nix path-info --all --json --json-format 1 > /tmp/store-after.json
@@ -330,7 +329,7 @@ jobs:
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
           paths: ${{ steps.collect.outputs.result_path }}
 
-      - name: Merge LLVM shard into cache-index
+      - name: Merge LLVM shard into cache-index for Stage 1b
         if: ${{ !cancelled() && steps.collect.outputs.result_path != '' }}
         uses: TDung09122010/nixcache@main
         with:
@@ -339,21 +338,17 @@ jobs:
           shards: shard-llvmPackages.llvm
 
       - name: Stop nixcache proxy & remove temp key
-        if: always()
+        if: ${{ always() }}
         uses: TDung09122010/nixcache@main
         with:
           mode: stop
 
-  # STAGE 1a (2/2): Build riêng rustc/cargo trước khi fan-out Stage 1b
   stage1a-rustc:
     name: Stage 1a - rustc
     needs: stage1a-llvm
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    permissions:
-      contents: read
-      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -431,9 +426,10 @@ jobs:
         id: collect
         if: ${{ !cancelled() }}
         run: |
-          if [ -e result ]; then
-            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
-            echo ">>> Found ./result, will push full closure"
+          RESULTS="$(find . -maxdepth 1 -type l \( -name 'result' -o -name 'result-*' \) -exec readlink -f {} + | tr '\n' ' ' | xargs || true)"
+          if [ -n "$RESULTS" ]; then
+            echo "result_path=${RESULTS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Found result link(s), will push full closure"
           else
             echo "::warning::Build incomplete or timed out; collecting heaviest newly built paths."
             nix path-info --all --json --json-format 1 > /tmp/store-after.json
@@ -469,7 +465,7 @@ jobs:
           signing-key: ${{ secrets.NIX_SIGNING_KEY }}
           paths: ${{ steps.collect.outputs.result_path }}
 
-      - name: Merge rustc shard into cache-index
+      - name: Merge rustc shard into cache-index for Stage 1b
         if: ${{ !cancelled() && steps.collect.outputs.result_path != '' }}
         uses: TDung09122010/nixcache@main
         with:
@@ -478,21 +474,18 @@ jobs:
           shards: shard-rustc
 
       - name: Stop nixcache proxy & remove temp key
-        if: always()
+        if: ${{ always() }}
         uses: TDung09122010/nixcache@main
         with:
           mode: stop
 
-  # STAGE 1b: Fan-out song song thực sự độc lập (bỏ qua dọn đĩa cho go)
+  # STAGE 1b: Build song song các gói dùng LLVM/rustc (đã merge sẵn trong cache-index)
   stage1b-mid:
     name: Stage 1b - ${{ matrix.pkg }}
     needs: stage1a-rustc
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    permissions:
-      contents: read
-      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -583,9 +576,10 @@ jobs:
         id: collect
         if: ${{ !cancelled() }}
         run: |
-          if [ -e result ]; then
-            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
-            echo ">>> Found ./result, will push full closure"
+          RESULTS="$(find . -maxdepth 1 -type l \( -name 'result' -o -name 'result-*' \) -exec readlink -f {} + | tr '\n' ' ' | xargs || true)"
+          if [ -n "$RESULTS" ]; then
+            echo "result_path=${RESULTS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Found result link(s), will push full closure"
           else
             echo "::warning::Build incomplete or timed out; collecting heaviest newly built paths."
             nix path-info --all --json --json-format 1 > /tmp/store-after.json
@@ -622,21 +616,18 @@ jobs:
           paths: ${{ steps.collect.outputs.result_path }}
 
       - name: Stop nixcache proxy & remove temp key
-        if: always()
+        if: ${{ always() }}
         uses: TDung09122010/nixcache@main
         with:
           mode: stop
 
-  # STAGE 1b-merge: Gom các shard Stage 1b 1 lần duy nhất (job nhẹ, không cần dọn đĩa)
+  # STAGE 1b-merge: Gom các shard Stage 1b 1 lần duy nhất
   stage1b-merge:
     name: Stage 1b - Merge shards
     needs: stage1b-mid
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -671,9 +662,6 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    permissions:
-      contents: read
-      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -751,9 +739,10 @@ jobs:
         id: collect
         if: ${{ !cancelled() }}
         run: |
-          if [ -e result ]; then
-            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
-            echo ">>> Found ./result, will push full closure"
+          RESULTS="$(find . -maxdepth 1 -type l \( -name 'result' -o -name 'result-*' \) -exec readlink -f {} + | tr '\n' ' ' | xargs || true)"
+          if [ -n "$RESULTS" ]; then
+            echo "result_path=${RESULTS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Found result link(s), will push full closure"
           else
             echo "::warning::Build incomplete or timed out; collecting heaviest newly built paths."
             nix path-info --all --json --json-format 1 > /tmp/store-after.json
@@ -790,21 +779,18 @@ jobs:
           paths: ${{ steps.collect.outputs.result_path }}
 
       - name: Stop nixcache proxy & remove temp key
-        if: always()
+        if: ${{ always() }}
         uses: TDung09122010/nixcache@main
         with:
           mode: stop
 
-  # STAGE 1c (nhánh 2): Build song song các gói desktop nặng
+  # STAGE 1c (nhánh 2): Build song song các gói nặng phụ thuộc qt6.qtbase / mesa / ffmpeg
   stage1c-desktop:
     name: Stage 1c - ${{ matrix.pkg }}
     needs: stage1b-merge
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    permissions:
-      contents: read
-      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -889,9 +875,10 @@ jobs:
         id: collect
         if: ${{ !cancelled() }}
         run: |
-          if [ -e result ]; then
-            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
-            echo ">>> Found ./result, will push full closure"
+          RESULTS="$(find . -maxdepth 1 -type l \( -name 'result' -o -name 'result-*' \) -exec readlink -f {} + | tr '\n' ' ' | xargs || true)"
+          if [ -n "$RESULTS" ]; then
+            echo "result_path=${RESULTS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Found result link(s), will push full closure"
           else
             echo "::warning::Build incomplete or timed out; collecting heaviest newly built paths."
             nix path-info --all --json --json-format 1 > /tmp/store-after.json
@@ -928,21 +915,18 @@ jobs:
           paths: ${{ steps.collect.outputs.result_path }}
 
       - name: Stop nixcache proxy & remove temp key
-        if: always()
+        if: ${{ always() }}
         uses: TDung09122010/nixcache@main
         with:
           mode: stop
 
-  # STAGE 2: Merge toàn bộ shard Stage 1 và build toplevel hệ thống
+  # STAGE 2: Gom thành phẩm và build toàn hệ thống
   toplevel:
     name: Stage 2 - NixOS toplevel
     needs: [stage1c-firefox, stage1c-desktop]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    permissions:
-      contents: read
-      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -974,8 +958,8 @@ jobs:
         with:
           extra_nix_config: |
             sandbox-fallback = false
-            max-jobs = 4
-            cores = 2
+            max-jobs = 1
+            cores = 3
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
@@ -1034,9 +1018,10 @@ jobs:
         id: collect
         if: ${{ !cancelled() }}
         run: |
-          if [ -e result ]; then
-            echo "result_path=$(readlink -f result)" >> "$GITHUB_OUTPUT"
-            echo ">>> Found ./result, will push full closure"
+          RESULTS="$(find . -maxdepth 1 -type l \( -name 'result' -o -name 'result-*' \) -exec readlink -f {} + | tr '\n' ' ' | xargs || true)"
+          if [ -n "$RESULTS" ]; then
+            echo "result_path=${RESULTS}" >> "$GITHUB_OUTPUT"
+            echo ">>> Found result link(s), will push full closure"
           else
             echo "::warning::Build incomplete or timed out; collecting heaviest newly built paths."
             nix path-info --all --json --json-format 1 > /tmp/store-after.json
@@ -1098,7 +1083,7 @@ jobs:
           rm -f /tmp/push-cachix.txt
 
       - name: Stop nixcache proxy & remove temp key
-        if: always()
+        if: ${{ always() }}
         uses: TDung09122010/nixcache@main
         with:
-          mode: stopcachix.txt
+          mode: stop
