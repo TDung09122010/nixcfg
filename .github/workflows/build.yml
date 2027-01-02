@@ -119,22 +119,17 @@ jobs:
         timeout-minutes: 195
         run: |
           TOOLS=(
-            # Build systems & codegen (C/C++/GNOME/KDE/Wayland)
             cmake ninja meson pkg-config
             autoconf automake libtool m4 bison flex gperf texinfo nasm yasm swig
             gobject-introspection itstool intltool
             kdePackages.extra-cmake-modules
             makeWrapper patchelf
-            # Scripting & CLI utils (inir, nixcfg, build scripts)
             perl python3 gettext which jq git file rsync unzip ripgrep
-            # Core libraries reused almost everywhere
             openssl curl sqlite zstd xz bzip2 zlib
             libxml2 libxslt libarchive libedit libffi libuv
             expat readline pcre2 rhash ncurses glib icu
-            # Wayland / input / shader stack (niri, inir/quickshell, kitty, mesa, gtk4, qt6, fcitx5)
             wayland wayland-scanner wayland-protocols libxkbcommon
             libdrm libinput glslang vulkan-headers vulkan-loader
-            # Core graphics / text / image libs (firefox, kitty, qt6, gtk4, mpv, ffmpeg, imagemagick)
             freetype fontconfig harfbuzz cairo pango gdk-pixbuf
             libpng libjpeg_turbo libtiff libwebp
           )
@@ -143,11 +138,37 @@ jobs:
             ATTRS+=(".#nixosConfigurations.nixos.pkgs.${t}")
           done
           set +e
-          timeout --kill-after=60s 190m nix build --no-link --print-out-paths --keep-going "${ATTRS[@]}" > /tmp/build-out.txt
+          timeout --kill-after=60s 190m nix build --no-link --print-out-paths --keep-going "${ATTRS[@]}" > /tmp/build-out.txt 2> >(tee /tmp/nix-build.log >&2)
           BUILD_RC=$?
           set -e
           echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
           echo ">>> stage0b-tools finished with rc=${BUILD_RC}"
+
+      - name: Print detailed error logs on failure
+        if: ${{ !cancelled() && steps.build.outputs.build_rc != '0' }}
+        run: |
+          mapfile -t DRVS < <(grep -oE "/nix/store/[a-z0-9]{32}-[^'\" ]+\.drv" /tmp/nix-build.log 2>/dev/null | awk 'NR==FNR{a[$0];next} 1' /dev/null - | sort -u | head -n 10)
+          if [ "${#DRVS[@]}" -eq 0 ]; then
+            echo "::group::Build log tail (rc=${{ steps.build.outputs.build_rc }})"
+            tail -n 80 /tmp/nix-build.log 2>/dev/null || true
+            echo "::endgroup::"
+            exit 0
+          fi
+          for DRV in "${DRVS[@]}"; do
+            NAME="$(basename "$DRV")"
+            LOG_DATA="$(nix log "$DRV" 2>/dev/null || true)"
+            if [ -z "$LOG_DATA" ]; then
+              continue
+            fi
+            echo "::group::Error log: ${NAME}"
+            MATCHED="$(printf '%s\n' "$LOG_DATA" | grep -nE 'error\[|error:|FAILED|panicked at|Out of memory|Killed|SIGSEGV|SIGABRT|Segmentation fault|cannot find|undefined reference|fatal error:|Error 101|Assertion|make\[[0-9]+\]: \*\*\*' | tail -n 80 || true)"
+            if [ -n "$MATCHED" ]; then
+              printf '%s\n' "$MATCHED"
+            else
+              printf '%s\n' "$LOG_DATA" | tail -n 40
+            fi
+            echo "::endgroup::"
+          done
 
       - name: Collect built tools or heaviest partial paths (JSON diff)
         id: collect
@@ -280,11 +301,37 @@ jobs:
         timeout-minutes: 285
         run: |
           set +e
-          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.llvmPackages.llvm" --keep-going
-          BUILD_RC=$?
+          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.llvmPackages.llvm" --keep-going 2>&1 | tee /tmp/nix-build.log
+          BUILD_RC=${PIPESTATUS[0]}
           set -e
           echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
           echo ">>> nix build finished with rc=${BUILD_RC}"
+
+      - name: Print detailed error logs on failure
+        if: ${{ !cancelled() && steps.build.outputs.build_rc != '0' }}
+        run: |
+          mapfile -t DRVS < <(grep -E "error: (Cannot build|builder for) '/nix/store/" /tmp/nix-build.log 2>/dev/null | grep -oE "/nix/store/[a-z0-9]{32}-[^'\" ]+\.drv" | sort -u | head -n 10)
+          if [ "${#DRVS[@]}" -eq 0 ]; then
+            echo "::group::Build log tail (rc=${{ steps.build.outputs.build_rc }})"
+            tail -n 80 /tmp/nix-build.log 2>/dev/null || true
+            echo "::endgroup::"
+            exit 0
+          fi
+          for DRV in "${DRVS[@]}"; do
+            NAME="$(basename "$DRV")"
+            LOG_DATA="$(nix log "$DRV" 2>/dev/null || true)"
+            if [ -z "$LOG_DATA" ]; then
+              continue
+            fi
+            echo "::group::Error log: ${NAME}"
+            MATCHED="$(printf '%s\n' "$LOG_DATA" | grep -nE 'error\[|error:|FAILED|panicked at|Out of memory|Killed|SIGSEGV|SIGABRT|Segmentation fault|cannot find|undefined reference|fatal error:|Error 101|Assertion|make\[[0-9]+\]: \*\*\*' | tail -n 80 || true)"
+            if [ -n "$MATCHED" ]; then
+              printf '%s\n' "$MATCHED"
+            else
+              printf '%s\n' "$LOG_DATA" | tail -n 40
+            fi
+            echo "::endgroup::"
+          done
 
       - name: Collect result or heaviest partial paths (JSON diff)
         id: collect
@@ -416,11 +463,37 @@ jobs:
         timeout-minutes: 285
         run: |
           set +e
-          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.rustc" --keep-going
-          BUILD_RC=$?
+          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.rustc" --keep-going 2>&1 | tee /tmp/nix-build.log
+          BUILD_RC=${PIPESTATUS[0]}
           set -e
           echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
           echo ">>> nix build finished with rc=${BUILD_RC}"
+
+      - name: Print detailed error logs on failure
+        if: ${{ !cancelled() && steps.build.outputs.build_rc != '0' }}
+        run: |
+          mapfile -t DRVS < <(grep -E "error: (Cannot build|builder for) '/nix/store/" /tmp/nix-build.log 2>/dev/null | grep -oE "/nix/store/[a-z0-9]{32}-[^'\" ]+\.drv" | sort -u | head -n 10)
+          if [ "${#DRVS[@]}" -eq 0 ]; then
+            echo "::group::Build log tail (rc=${{ steps.build.outputs.build_rc }})"
+            tail -n 80 /tmp/nix-build.log 2>/dev/null || true
+            echo "::endgroup::"
+            exit 0
+          fi
+          for DRV in "${DRVS[@]}"; do
+            NAME="$(basename "$DRV")"
+            LOG_DATA="$(nix log "$DRV" 2>/dev/null || true)"
+            if [ -z "$LOG_DATA" ]; then
+              continue
+            fi
+            echo "::group::Error log: ${NAME}"
+            MATCHED="$(printf '%s\n' "$LOG_DATA" | grep -nE 'error\[|error:|FAILED|panicked at|Out of memory|Killed|SIGSEGV|SIGABRT|Segmentation fault|cannot find|undefined reference|fatal error:|Error 101|Assertion|make\[[0-9]+\]: \*\*\*' | tail -n 80 || true)"
+            if [ -n "$MATCHED" ]; then
+              printf '%s\n' "$MATCHED"
+            else
+              printf '%s\n' "$LOG_DATA" | tail -n 40
+            fi
+            echo "::endgroup::"
+          done
 
       - name: Collect result or heaviest partial paths (JSON diff)
         id: collect
@@ -566,11 +639,37 @@ jobs:
         timeout-minutes: 285
         run: |
           set +e
-          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.${{ matrix.pkg }}" --keep-going
-          BUILD_RC=$?
+          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.${{ matrix.pkg }}" --keep-going 2>&1 | tee /tmp/nix-build.log
+          BUILD_RC=${PIPESTATUS[0]}
           set -e
           echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
           echo ">>> nix build finished with rc=${BUILD_RC}"
+
+      - name: Print detailed error logs on failure
+        if: ${{ !cancelled() && steps.build.outputs.build_rc != '0' }}
+        run: |
+          mapfile -t DRVS < <(grep -E "error: (Cannot build|builder for) '/nix/store/" /tmp/nix-build.log 2>/dev/null | grep -oE "/nix/store/[a-z0-9]{32}-[^'\" ]+\.drv" | sort -u | head -n 10)
+          if [ "${#DRVS[@]}" -eq 0 ]; then
+            echo "::group::Build log tail (rc=${{ steps.build.outputs.build_rc }})"
+            tail -n 80 /tmp/nix-build.log 2>/dev/null || true
+            echo "::endgroup::"
+            exit 0
+          fi
+          for DRV in "${DRVS[@]}"; do
+            NAME="$(basename "$DRV")"
+            LOG_DATA="$(nix log "$DRV" 2>/dev/null || true)"
+            if [ -z "$LOG_DATA" ]; then
+              continue
+            fi
+            echo "::group::Error log: ${NAME}"
+            MATCHED="$(printf '%s\n' "$LOG_DATA" | grep -nE 'error\[|error:|FAILED|panicked at|Out of memory|Killed|SIGSEGV|SIGABRT|Segmentation fault|cannot find|undefined reference|fatal error:|Error 101|Assertion|make\[[0-9]+\]: \*\*\*' | tail -n 80 || true)"
+            if [ -n "$MATCHED" ]; then
+              printf '%s\n' "$MATCHED"
+            else
+              printf '%s\n' "$LOG_DATA" | tail -n 40
+            fi
+            echo "::endgroup::"
+          done
 
       - name: Collect result or heaviest partial paths (JSON diff)
         id: collect
@@ -693,8 +792,8 @@ jobs:
         with:
           extra_nix_config: |
             sandbox-fallback = false
-            max-jobs = 2
-            cores = 4
+            max-jobs = 1
+            cores = 3
             system-features = big-parallel gccarch-x86-64-v3 gccarch-skylake
             substituters = https://nyx-cache.chaotic.cx/ https://cache.lantian.pub/lantian https://my-nixos-v3.cachix.org https://cache.nixos.org/
             trusted-public-keys = nyx-cache.chaotic.cx:dJxTrgMC3V3cFfyIiBQDQorG6k1LsqurH/srpMSq7qk= lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ= my-nixos-v3.cachix.org-1:N9p8XCfhGHu8xjREuAW8wocs90dy0gmvAutcAmT2Qnc= cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=
@@ -729,11 +828,37 @@ jobs:
         timeout-minutes: 285
         run: |
           set +e
-          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.firefox" --keep-going
-          BUILD_RC=$?
+          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.firefox" --keep-going 2>&1 | tee /tmp/nix-build.log
+          BUILD_RC=${PIPESTATUS[0]}
           set -e
           echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
           echo ">>> nix build finished with rc=${BUILD_RC}"
+
+      - name: Print detailed error logs on failure
+        if: ${{ !cancelled() && steps.build.outputs.build_rc != '0' }}
+        run: |
+          mapfile -t DRVS < <(grep -E "error: (Cannot build|builder for) '/nix/store/" /tmp/nix-build.log 2>/dev/null | grep -oE "/nix/store/[a-z0-9]{32}-[^'\" ]+\.drv" | sort -u | head -n 10)
+          if [ "${#DRVS[@]}" -eq 0 ]; then
+            echo "::group::Build log tail (rc=${{ steps.build.outputs.build_rc }})"
+            tail -n 80 /tmp/nix-build.log 2>/dev/null || true
+            echo "::endgroup::"
+            exit 0
+          fi
+          for DRV in "${DRVS[@]}"; do
+            NAME="$(basename "$DRV")"
+            LOG_DATA="$(nix log "$DRV" 2>/dev/null || true)"
+            if [ -z "$LOG_DATA" ]; then
+              continue
+            fi
+            echo "::group::Error log: ${NAME}"
+            MATCHED="$(printf '%s\n' "$LOG_DATA" | grep -nE 'error\[|error:|FAILED|panicked at|Out of memory|Killed|SIGSEGV|SIGABRT|Segmentation fault|cannot find|undefined reference|fatal error:|Error 101|Assertion|make\[[0-9]+\]: \*\*\*' | tail -n 80 || true)"
+            if [ -n "$MATCHED" ]; then
+              printf '%s\n' "$MATCHED"
+            else
+              printf '%s\n' "$LOG_DATA" | tail -n 40
+            fi
+            echo "::endgroup::"
+          done
 
       - name: Collect result or heaviest partial paths (JSON diff)
         id: collect
@@ -865,11 +990,37 @@ jobs:
         timeout-minutes: 285
         run: |
           set +e
-          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.${{ matrix.pkg }}" --keep-going
-          BUILD_RC=$?
+          timeout --kill-after=60s 280m nix build ".#nixosConfigurations.nixos.pkgs.${{ matrix.pkg }}" --keep-going 2>&1 | tee /tmp/nix-build.log
+          BUILD_RC=${PIPESTATUS[0]}
           set -e
           echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
           echo ">>> nix build finished with rc=${BUILD_RC}"
+
+      - name: Print detailed error logs on failure
+        if: ${{ !cancelled() && steps.build.outputs.build_rc != '0' }}
+        run: |
+          mapfile -t DRVS < <(grep -E "error: (Cannot build|builder for) '/nix/store/" /tmp/nix-build.log 2>/dev/null | grep -oE "/nix/store/[a-z0-9]{32}-[^'\" ]+\.drv" | sort -u | head -n 10)
+          if [ "${#DRVS[@]}" -eq 0 ]; then
+            echo "::group::Build log tail (rc=${{ steps.build.outputs.build_rc }})"
+            tail -n 80 /tmp/nix-build.log 2>/dev/null || true
+            echo "::endgroup::"
+            exit 0
+          fi
+          for DRV in "${DRVS[@]}"; do
+            NAME="$(basename "$DRV")"
+            LOG_DATA="$(nix log "$DRV" 2>/dev/null || true)"
+            if [ -z "$LOG_DATA" ]; then
+              continue
+            fi
+            echo "::group::Error log: ${NAME}"
+            MATCHED="$(printf '%s\n' "$LOG_DATA" | grep -nE 'error\[|error:|FAILED|panicked at|Out of memory|Killed|SIGSEGV|SIGABRT|Segmentation fault|cannot find|undefined reference|fatal error:|Error 101|Assertion|make\[[0-9]+\]: \*\*\*' | tail -n 80 || true)"
+            if [ -n "$MATCHED" ]; then
+              printf '%s\n' "$MATCHED"
+            else
+              printf '%s\n' "$LOG_DATA" | tail -n 40
+            fi
+            echo "::endgroup::"
+          done
 
       - name: Collect result or heaviest partial paths (JSON diff)
         id: collect
@@ -1008,11 +1159,37 @@ jobs:
         timeout-minutes: 285
         run: |
           set +e
-          timeout --kill-after=60s 280m nix build .#nixosConfigurations.nixos.config.system.build.toplevel --keep-going
-          BUILD_RC=$?
+          timeout --kill-after=60s 280m nix build .#nixosConfigurations.nixos.config.system.build.toplevel --keep-going 2>&1 | tee /tmp/nix-build.log
+          BUILD_RC=${PIPESTATUS[0]}
           set -e
           echo "build_rc=${BUILD_RC}" >> "$GITHUB_OUTPUT"
           echo ">>> nix build finished with rc=${BUILD_RC}"
+
+      - name: Print detailed error logs on failure
+        if: ${{ !cancelled() && steps.build.outputs.build_rc != '0' }}
+        run: |
+          mapfile -t DRVS < <(grep -E "error: (Cannot build|builder for) '/nix/store/" /tmp/nix-build.log 2>/dev/null | grep -oE "/nix/store/[a-z0-9]{32}-[^'\" ]+\.drv" | sort -u | head -n 10)
+          if [ "${#DRVS[@]}" -eq 0 ]; then
+            echo "::group::Build log tail (rc=${{ steps.build.outputs.build_rc }})"
+            tail -n 80 /tmp/nix-build.log 2>/dev/null || true
+            echo "::endgroup::"
+            exit 0
+          fi
+          for DRV in "${DRVS[@]}"; do
+            NAME="$(basename "$DRV")"
+            LOG_DATA="$(nix log "$DRV" 2>/dev/null || true)"
+            if [ -z "$LOG_DATA" ]; then
+              continue
+            fi
+            echo "::group::Error log: ${NAME}"
+            MATCHED="$(printf '%s\n' "$LOG_DATA" | grep -nE 'error\[|error:|FAILED|panicked at|Out of memory|Killed|SIGSEGV|SIGABRT|Segmentation fault|cannot find|undefined reference|fatal error:|Error 101|Assertion|make\[[0-9]+\]: \*\*\*' | tail -n 80 || true)"
+            if [ -n "$MATCHED" ]; then
+              printf '%s\n' "$MATCHED"
+            else
+              printf '%s\n' "$LOG_DATA" | tail -n 40
+            fi
+            echo "::endgroup::"
+          done
 
       - name: Collect result or heaviest partial paths (JSON diff)
         id: collect
